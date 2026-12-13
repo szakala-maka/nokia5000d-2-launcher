@@ -6,6 +6,13 @@ An unofficial Android Home app based on Nokia 5000d-2 RM-362 V 03.50 EJ (11 Apri
 
 **[Download a signed preview APK](https://github.com/szakala-maka/nokia5000d-2-launcher/releases)** for Android 8.0 or later. Open Nokia 5000 like any app to try it. To use it as Home, choose **Menu → Options → Default home app**. Choose your previous launcher there to switch back.
 
+<p>
+  <img src="docs/screens/standby.png" width="23%" alt="Standby">
+  <img src="docs/screens/menu.png" width="23%" alt="Main menu">
+  <img src="docs/screens/profiles.png" width="23%" alt="Profiles">
+  <img src="docs/screens/applications.png" width="23%" alt="Applications">
+</p>
+
 ## Controls
 
 | From | Action |
@@ -16,7 +23,9 @@ An unofficial Android Home app based on Nokia 5000d-2 RM-362 V 03.50 EJ (11 Apri
 | Lists | Tap a row, swipe vertically, or use the keypad. Back returns one level |
 | Keypad | Menu or F1 is the left softkey. Back or F2 is the right softkey |
 
-Settings includes nine bundled themes and custom wallpaper. The green variant starts selected. All seven content images specify the labelled grid and the same first ten Go to entries. The arrangement of the nine main icons, some layout details and navigation are reconstructed. The UI expands vertically on tall screens. Choose **Menu → Options → Main menu view → Single** for the large icons found in 03.50.
+Settings includes nine bundled themes and custom wallpaper. New installations start with Blue Impressions and a dotted standby background reconstructed from a handset photograph. To restore the original blue wallpaper open **Settings → Display → Wallpaper → Theme default**. Explicit theme and wallpaper choices survive upgrades. All seven content images specify the labelled grid and the same first ten Go to entries. The grid order, header, scrolling and softkeys follow handset photos. The UI expands vertically on tall screens. Choose **Menu → Options → Main menu view → Single** for the large icons found in 03.50.
+
+The Applications screen has Games and Collection folders. Their sizes reflect the packaged game suites and collection icons. Find Android apps under Options or in Collection. Profile selection changes the label on standby. Personalise opens Android sound settings. System audio modes are not changed automatically.
 
 **Applications → Games** opens Backgammon II, City Bloxx and Snake III. The [compatibility layer](docs/jme.md) runs only these three bundled games using their translated original code and artwork. The D-pad and numeric keypad are available on screen. Android Back leaves a game. Bluetooth multiplayer, SMS and network services are unavailable.
 

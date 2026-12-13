@@ -15,7 +15,7 @@ final class Menus {
     private final Home a;
     private final LinkedHashMap<String,Runnable> shortcuts=new LinkedHashMap<>();
     private final LinkedHashMap<String,Runnable> actions=new LinkedHashMap<>();
-    private static final String[] THEMES={"Green Impressions","Blue Impressions","Purple Impressions",
+    private static final String[] THEMES={"Blue Impressions","Green Impressions","Purple Impressions",
         "Electro equalizer","Tinted rhythm","White impressions","Equalizer","Lights","Neon Grid"};
     private static final int[] GRID={732,736,722,742,724,728,734,730,740};
     private static final String[] SINGLE={"MESSAGING","PHONEBOOK","CALLS","SETTINGS","GALLERY",
@@ -103,11 +103,29 @@ final class Menus {
 
     private void applications() {
         a.menu("Applications",()->{
-            a.item("Games",this::games);
-            a.item("Collection",this::collection);
-            a.item("Android apps",this::apps);
-            a.item("Downloads",()->system("android.intent.action.VIEW_DOWNLOADS"));
+            a.icon(path(250),"Games",folderSize("jme"),()->openFolder("Games",this::games));
+            a.icon(path(250),"Collection",folderSize("icons"),()->openFolder("Collection",this::collection));
+            a.soft("Options",()->a.menu("Options",()->{
+                a.item("Android apps",this::apps);
+                a.item("Downloads",()->system("android.intent.action.VIEW_DOWNLOADS"));
+            }),"Open");
         });
+    }
+    private String folderSize(String dir) {
+        int bytes=0;
+        try {
+            for (String file:a.getAssets().list(dir)) {
+                if (dir.equals("icons") && !file.matches("(Converter|Download!|Opera Mini|Calculator)[.]png")) continue;
+                String path=dir+"/"+file+(dir.equals("jme")?"/suite.jar":"");
+                try (java.io.InputStream in=a.getAssets().open(path)) { bytes+=in.available(); }
+            }
+        } catch (IOException e) { return ""; }
+        return Math.round(bytes/1024f)+" kB";
+    }
+    private void openFolder(String title,Runnable open) {
+        Home.Page parent=a.page();
+        open.run();
+        a.screen.opening(parent,title);
     }
     private void games() {
         a.menu("Games",()->{
@@ -125,6 +143,7 @@ final class Menus {
             midlet("Download!",()->a.launch(new Intent(Intent.ACTION_VIEW,Uri.parse("market://apps"))));
             midlet("Opera Mini",this::web);
             midlet("Calculator",org::calculator);
+            a.item("Android apps",this::apps);
         });
     }
     private void midlet(String name,Runnable action) { a.icon("icons/"+name+".png",name,"",action); }
@@ -169,7 +188,7 @@ final class Menus {
     private void system(String action) { a.launch(new Intent(action)); }
     private void settings() {
         a.menu("Settings",()->{
-            a.item("Profiles",a.get("profile","General"),()->choose("Profiles","profile","General","Silent","Meeting","Outdoor","Pager"));
+            a.item("Profiles",a.get("profile","General"),this::profiles);
             a.item("Themes",a.get("theme",THEMES[0]),this::themes);
             a.item("Tones",()->system(Settings.ACTION_SOUND_SETTINGS));
             a.item("Display",this::display);
@@ -182,6 +201,16 @@ final class Menus {
             a.item("Default home app",()->system(Settings.ACTION_HOME_SETTINGS));
             a.item("Android apps",this::apps);
             a.item("Phone details",()->a.info("Nokia 5000d-2","V 03.50 EJ\n11-04-08\nRM-362\n\nNative Android launcher with additional V 05.45 themes and media"));
+        });
+    }
+    private void profiles() {
+        a.menu("Profiles",()->{
+            for (String name:new String[]{"General","Silent","Meeting","Outdoor","My style 1","My style 2"}) {
+                a.icon(null,name,"",()->a.menu(name,()->{
+                    a.item("Activate",()->{ a.save("profile",name); a.home(); a.note(name+" activated"); });
+                    a.item("Personalise",()->system(Settings.ACTION_SOUND_SETTINGS));
+                }));
+            }
         });
     }
     private void connectivity() {
@@ -225,7 +254,8 @@ final class Menus {
     }
     private void wallpapers() {
         a.menu("Wallpaper",()->{
-            a.item("Theme default",()->{a.save("wall",null);a.back();});
+            a.item("Theme default",()->{a.save("wall","themes/"+a.get("theme",THEMES[0])+"/wall.png");a.back();});
+            a.item("Dots on black",()->{a.save("wall","dots");a.back();});
             a.item("Open Gallery",media::gallery);
             a.item("Choose image",()->a.pick("image/*",a::wallpaper));
             try {

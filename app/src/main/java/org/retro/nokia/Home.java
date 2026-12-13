@@ -203,7 +203,9 @@ public final class Home extends Activity implements Ui {
     }
     boolean key(int k) {
         if (screen.wake()) return true;
+        screen.finishOpening();
         Page p=page();
+        if (k==KEYCODE_SOFT_RIGHT && p!=null && p.title.equals("Profiles")) { home(); return true; }
         if (k==KEYCODE_SOFT_RIGHT && (p==null || p.panel==null)) k=KEYCODE_BACK;
         int digit=k-KEYCODE_0;
         if (p==null) {
