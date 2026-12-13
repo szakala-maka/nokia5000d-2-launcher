@@ -1,0 +1,25 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'org.retro.nokia'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'org.retro.nokia'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+    }
+    sourceSets.main.java.exclude 'org/retro/nokia/jme/**'
+    sourceSets.main.assets.exclude 'jme/**'
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    androidResources {
+        noCompress += ['mid', 'aac','amr','mp3','m4a','wav']
+    }
+}

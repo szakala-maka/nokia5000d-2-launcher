@@ -1,0 +1,243 @@
+package org.retro.nokia;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.graphics.*;
+import android.net.Uri;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import java.util.function.Consumer;
+import static android.view.KeyEvent.*;
+
+public final class Home extends Activity implements Ui {
+    static final class Row {
+        final String icon, label, detail;
+        final Runnable action;
+        Row(String i, String l, String d, Runnable a) { icon=i; label=l; detail=d; action=a; }
+    }
+
+    static final class Page {
+        final String title;
+        final ArrayList<Row> rows = new ArrayList<>();
+        Runnable build, options;
+        Panel panel;
+        int selected, first;
+        String left="", center="Select";
+        boolean main;
+        Page(String name) { title=name; }
+        void close() { if (panel!=null) panel.close(); }
+    }
+
+    final Deque<Page> pages = new ArrayDeque<>();
+    NokiaFont font;
+    Screen screen;
+    Menus menus;
+    private SharedPreferences prefs;
+    private Consumer<Uri> picked;
+    private Runnable granted;
+    private Dialog dialog;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs=getSharedPreferences("s40",MODE_PRIVATE);
+        font=new NokiaFont(this);
+        menus=new Menus(this);
+        screen=new Screen(this);
+        setContentView(screen);
+        if (Build.VERSION.SDK_INT>=30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController control=getWindow().getInsetsController();
+            if (control!=null) {
+                control.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                control.hide(WindowInsets.Type.systemBars());
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(5894);
+        }
+        screen.setOnApplyWindowInsetsListener((v,i)->{
+            if (Build.VERSION.SDK_INT>=28 && i.getDisplayCutout()!=null) {
+                DisplayCutout d=i.getDisplayCutout();
+                v.setPadding(d.getSafeInsetLeft(),d.getSafeInsetTop(),d.getSafeInsetRight(),d.getSafeInsetBottom());
+            } else v.setPadding(0,0,0,0);
+            return i;
+        });
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) home();
+    }
+    @Override protected void onResume() { super.onResume(); screen.resume(); refresh(); }
+    @Override protected void onPause() { screen.pause(); super.onPause(); }
+    @Override protected void onDestroy() {
+        while (!pages.isEmpty()) pages.pop().close();
+        if (dialog!=null) dialog.dismiss();
+        menus.close();
+        super.onDestroy();
+    }
+    public Activity activity() { return this; }
+    public SharedPreferences prefs() { return prefs; }
+    String get(String key,String def) { return prefs.getString(key,def); }
+    void save(String key,String value) { prefs.edit().putString(key,value).apply(); refresh(); }
+    Page page() { return pages.peek(); }
+    public void menu(String title,Runnable build) {
+        Page p=new Page(title);
+        p.build=build;
+        pages.push(p);
+        refresh();
+    }
+    public void panel(Panel custom) {
+        Page p=new Page(custom.title());
+        p.panel=custom;
+        pages.push(p);
+        refresh();
+    }
+    public void item(String label,Runnable action) { item(label,"",action); }
+    public void item(String label,String detail,Runnable action) {
+        icon(Menus.art(label),label,detail,action);
+    }
+    public void icon(String path,String label,String detail,Runnable action) {
+        page().rows.add(new Row(path,label,detail==null?"":detail,action));
+    }
+    public void soft(String left,Runnable options,String center) {
+        Page p=page(); p.left=left; p.options=options; p.center=center;
+    }
+    public void refresh() {
+        if (Looper.myLooper()!=Looper.getMainLooper()) { screen.post(this::refresh); return; }
+        if (isDestroyed()) return;
+        Page p=page();
+        if (p!=null && p.build!=null) {
+            p.rows.clear();
+            p.build.run();
+            p.selected=Math.max(0,Math.min(p.selected,p.rows.size()-1));
+        }
+        screen.invalidate();
+    }
+    public void home() {
+        if (dialog!=null) dialog.dismiss();
+        while (!pages.isEmpty()) pages.pop().close();
+        refresh();
+    }
+    public void back() {
+        if (pages.isEmpty()) return;
+        Page p=pages.pop();
+        p.close();
+        refresh();
+    }
+    @Override public void onBackPressed() { key(KEYCODE_BACK); }
+    public void note(String text) { screen.note(text); }
+    public void text(Canvas c,String s,float x,float y,int size,boolean bold,int color) {
+        font.draw(c,s,x,y,size,bold,color);
+    }
+    public float width(String s,int size,boolean bold) { return font.width(s,size,bold); }
+
+    private void show(AlertDialog.Builder b) {
+        if (dialog!=null) dialog.dismiss();
+        AlertDialog d=b.create();
+        dialog=d;
+        d.setOnDismissListener(x->{ if (dialog==d) dialog=null; });
+        d.show();
+    }
+    public void info(String title,String text) {
+        show(new AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK",null));
+    }
+    public void confirm(String question,Runnable yes) {
+        show(new AlertDialog.Builder(this).setMessage(question)
+            .setPositiveButton("Yes",(d,i)->yes.run()).setNegativeButton("No",null));
+    }
+    public void edit(String title,String initial,int inputType,Consumer<String> done) {
+        EditText field=new EditText(this);
+        field.setInputType(inputType);
+        field.setText(initial);
+        field.setSelection(field.length());
+        show(new AlertDialog.Builder(this).setTitle(title).setView(field)
+            .setPositiveButton("OK",(d,i)->done.accept(field.getText().toString()))
+            .setNegativeButton("Back",null));
+        field.requestFocus();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+    }
+    public void launch(Intent i) {
+        try { startActivity(i); }
+        catch (RuntimeException e) { note("Application not available"); }
+    }
+    public void permit(String permission,Runnable action) {
+        if (checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED) { action.run(); return; }
+        granted=action;
+        requestPermissions(new String[]{permission},1);
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] perms,int[] results) {
+        super.onRequestPermissionsResult(code,perms,results);
+        Runnable run=granted; granted=null;
+        if (run!=null && results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED) run.run();
+        else note("Access not granted");
+    }
+    public void pick(String mime,Consumer<Uri> callback) {
+        picked=callback;
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try { startActivityForResult(i,2); }
+        catch (RuntimeException e) { picked=null; note("File picker unavailable"); }
+    }
+    @Override protected void onActivityResult(int code,int result,Intent data) {
+        super.onActivityResult(code,result,data);
+        Consumer<Uri> callback=picked; picked=null;
+        if (code==2 && result==RESULT_OK && data!=null && data.getData()!=null && callback!=null) {
+            Uri uri=data.getData();
+            try { getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+            catch (RuntimeException ignored) {}
+            callback.accept(uri);
+        }
+    }
+    public void wallpaper(Uri uri) { screen.setWallpaper(uri); }
+
+    @Override public boolean onKeyDown(int code,KeyEvent e) {
+        if (code==KEYCODE_MENU || code==KEYCODE_F1) code=KEYCODE_SOFT_LEFT;
+        if (code==KEYCODE_SOFT_RIGHT || code==KEYCODE_ESCAPE || code==KEYCODE_F2) code=KEYCODE_BACK;
+        if (code==KEYCODE_ENTER || code==KEYCODE_NUMPAD_ENTER) code=KEYCODE_DPAD_CENTER;
+        if (e.getRepeatCount()>0 && (code==KEYCODE_DPAD_CENTER || code==KEYCODE_SOFT_LEFT)) return true;
+        return key(code) || super.onKeyDown(code,e);
+    }
+    boolean key(int k) {
+        if (screen.wake()) return true;
+        Page p=page();
+        int digit=k-KEYCODE_0;
+        if (p==null) {
+            if (digit>=0 && digit<=9) menus.comms.dial(""+digit);
+            else switch (k) {
+                case KEYCODE_DPAD_CENTER: menus.main(); break;
+                case KEYCODE_SOFT_LEFT: menus.goTo(); break;
+                case KEYCODE_BACK: menus.comms.names(); break;
+                case KEYCODE_DPAD_UP: menus.apps(); break;
+                case KEYCODE_DPAD_DOWN: menus.comms.names(); break;
+                case KEYCODE_DPAD_LEFT: menus.comms.compose(); break;
+                case KEYCODE_DPAD_RIGHT: case KEYCODE_CAMERA: menus.media.camera(); break;
+                case KEYCODE_CALL: menus.comms.log(); break;
+                case KEYCODE_STAR: menus.comms.dial("*"); break;
+                case KEYCODE_POUND: menus.comms.dial("#"); break;
+                default: return false;
+            }
+        } else if (p.panel!=null) {
+            if (!p.panel.key(k)) {
+                if (k==KEYCODE_BACK) back(); else return false;
+            }
+        } else if (k==KEYCODE_BACK) back();
+        else if (k==KEYCODE_SOFT_LEFT) { if (p.options!=null) p.options.run(); }
+        else if (!p.rows.isEmpty()) {
+            int n=p.rows.size(), step=screen.columns(p);
+            if (digit>0 && digit<=Math.min(9,n)) { p.selected=digit-1; k=KEYCODE_DPAD_CENTER; }
+            switch(k) {
+                case KEYCODE_DPAD_CENTER: p.rows.get(p.selected).action.run(); break;
+                case KEYCODE_DPAD_UP: p.selected=Math.floorMod(p.selected-step,n); break;
+                case KEYCODE_DPAD_DOWN: p.selected=(p.selected+step)%n; break;
+                case KEYCODE_DPAD_RIGHT: p.selected=(p.selected+1)%n; break;
+                case KEYCODE_DPAD_LEFT: p.selected=(p.selected+n-1)%n; break;
+                default:return false;
+            }
+        } else return false;
+        screen.invalidate();
+        return true;
+    }
+}
