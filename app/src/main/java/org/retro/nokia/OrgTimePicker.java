@@ -18,7 +18,7 @@ final class OrgTimePicker extends OrgPanel {
         limits = duration ? new int[]{100, 60, 60} : new int[]{24, 60};
         values = new int[limits.length];
         for (int i = values.length - 1; i >= 0; i--) {
-            values[i] = value % 60;
+            values[i] = value % limits[i];
             value /= 60;
         }
     }
@@ -34,25 +34,24 @@ final class OrgTimePicker extends OrgPanel {
     public String[] keys() { return new String[]{"Clear", "OK", "Back"}; }
 
     void render(Canvas c) {
-        int mid = h / 2;
-        String[] labels = {"Hours", "Minutes", "Seconds"};
-        int cell = w / values.length;
+        int mid = h / 2, step = values.length == 2 ? 80 : 68;
+        int first = (w - step * (values.length - 1)) / 2;
+        String label = switch (field) {
+            case 0 -> "Hours";
+            case 1 -> "Minutes";
+            default -> "Seconds";
+        };
+        center(c, label, w / 2, mid - 50, 19, true, ink);
         for (int i = 0; i < values.length; i++) {
-            int x = i * cell + cell / 2;
+            int x = first + i * step;
             boolean selected = i == field;
-            center(c, labels[i], x, mid - 75, 14, selected, INK);
-            box(c, x - 33, mid - 56, x + 33, mid + 56, ICE);
-            box(c, x - 33, mid - 23, x + 33, mid + 23, selected ? BLUE : WHITE);
-            for (int j = 0; j < 6; j++) {
-                box(c, x - j, mid - 43 + j, x + j + 1, mid - 42 + j, BLUE);
-                box(c, x - j, mid + 43 - j, x + j + 1, mid + 44 - j, BLUE);
-            }
+            if (selected) highlight(c, x - 27, mid - 25, x + 27, mid + 25);
             String number = String.format(Locale.ROOT, "%02d", values[i]);
-            center(c, number, x, mid, fit(number, 31, 62, true), true, selected ? WHITE : INK);
-            if (selected && typing) box(c, x + 1, mid + 18, x + 18, mid + 20, WHITE);
-            if (i > 0) center(c, ":", i * cell, mid, 21, true, INK);
+            digital(c, number, x, mid, 36, 46, selected ? WHITE : ink);
+            if (selected && typing) box(c, x + 1, mid + 18, x + 19, mid + 20, WHITE);
+            if (i > 0) digital(c, ":", x - step / 2, mid, 36, 12, ink);
         }
-        center(c, "Type digits or use arrows", w / 2, mid + 82, 14, false, MUTED);
+        center(c, values.length == 2 ? "HH:MM" : "HH:MM:SS", w / 2, mid + 49, 16, false, muted);
     }
 
     public boolean key(int k) {
@@ -92,15 +91,5 @@ final class OrgTimePicker extends OrgPanel {
         }
         ui.refresh();
         return true;
-    }
-
-    public void tap(int x, int y) {
-        if (w == 0) return;
-        field = Math.min(values.length - 1, x * values.length / w);
-        typing = false;
-        int offset = y - h / 2;
-        if (Math.abs(offset) > 23 && Math.abs(offset) <= 64)
-            key(offset < 0 ? KEYCODE_DPAD_UP : KEYCODE_DPAD_DOWN);
-        else ui.refresh();
     }
 }

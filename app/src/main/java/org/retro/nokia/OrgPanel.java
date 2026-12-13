@@ -1,17 +1,23 @@
 package org.retro.nokia;
 
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
+import java.io.IOException;
+import java.io.InputStream;
 import static android.view.KeyEvent.*;
 
 /** Drawing in the launcher's 240-pixel content coordinates. */
 abstract class OrgPanel implements Ui.Panel {
-    static final int PAPER = 0xfff6fbff, INK = 0xff0a213c, MUTED = 0xff46647e;
-    static final int BLUE = 0xff075aab, ICE = 0xffd5ecff, LINE = 0xffa0c4e1;
-    static final int WHITE = 0xffffffff, RED = 0xffa02e24;
     final Ui ui;
     private final String title;
     private Paint paint;
+    private Bitmap bar;
+    private NokiaFont digits;
+    int ink, muted, line, sunday;
+    static final int WHITE = 0xffffffff;
     int w, h;
 
     OrgPanel(Ui ui, String title) {
@@ -22,14 +28,39 @@ abstract class OrgPanel implements Ui.Panel {
     public String title() { return title; }
 
     public final void draw(Canvas c, int width, int height) {
-        if (paint == null) paint = new Paint();
+        if (paint == null) {
+            // Screen already drew the theme's list background under this panel.
+            paint = new Paint();
+            String theme = ui.prefs().getString("theme", "Blue Impressions");
+            boolean pale = theme.startsWith("Green") || theme.startsWith("Purple");
+            ink = pale ? 0xff000000 : 0xffe6f0ff;
+            muted = pale ? 0xff515151 : 0xffc0c6ce;
+            line = pale ? 0x40000000 : 0x55ffffff;
+            sunday = pale ? 0xffa02020 : 0xffffaaaa;
+            try (InputStream in = ui.activity().getAssets().open("themes/" + theme + "/bar.png")) {
+                bar = BitmapFactory.decodeStream(in);
+            } catch (IOException missing) {
+                bar = null;
+            }
+        }
         w = width;
         h = height;
-        box(c, 0, 0, w, h, PAPER);
         render(c);
     }
 
     abstract void render(Canvas c);
+
+    void highlight(Canvas c, int left, int top, int right, int bottom) {
+        if (bar == null) box(c, left, top, right, bottom, 0xff226589);
+        else c.drawBitmap(bar, null, new Rect(left, top, right, bottom), null);
+    }
+
+    void digital(Canvas c, String text, int x, int y, int size, int maxWidth, int color) {
+        if (digits == null) digits = new NokiaFont(ui.activity());
+        while (size > 10 && digits.clockWidth(text, size) > maxWidth) size--;
+        digits.drawClock(c, text, Math.round(x - digits.clockWidth(text, size) / 2),
+                Math.round(y + size * .42f), size, color);
+    }
 
     void box(Canvas c, float x, float y, float right, float bottom, int color) {
         paint.setColor(color);
@@ -57,6 +88,6 @@ abstract class OrgPanel implements Ui.Panel {
     }
 
     static boolean exit(int k) {
-        return k == KEYCODE_BACK || k == KEYCODE_SOFT_RIGHT;
+        return k == KEYCODE_BACK || k == KEYCODE_SOFT_RIGHT || k == KEYCODE_ESCAPE;
     }
 }

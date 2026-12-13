@@ -89,7 +89,8 @@ final class NokiaMediaViewer extends NokiaMediaPanel {
     }
 
     public String[] keys() {
-        return new String[]{bitmap == null ? "" : "Set as", bitmap == null ? "" : zoom ? "Fit" : "Zoom", "Back"};
+        String center = loading ? "" : bitmap == null ? "Retry" : zoom ? "Fit" : "Zoom";
+        return new String[]{bitmap == null ? "" : "Set as", center, "Back"};
     }
 
     boolean handle(int key) {
@@ -101,20 +102,25 @@ final class NokiaMediaViewer extends NokiaMediaPanel {
                 }
                 break;
             case KEYCODE_DPAD_CENTER:
-                if (bitmap != null) {
+                if (!loading && bitmap == null) load(index);
+                else if (bitmap != null) {
                     zoom = !zoom;
                     dx = dy = 0;
                 }
                 break;
+            case KEYCODE_4:
+            case KEYCODE_6:
             case KEYCODE_DPAD_LEFT:
             case KEYCODE_DPAD_RIGHT:
-                int step = key == KEYCODE_DPAD_LEFT ? -1 : 1;
+                int step = key == KEYCODE_DPAD_LEFT || key == KEYCODE_4 ? -1 : 1;
                 if (zoom) dx -= step * 36;
                 else if (images.size() > 1) load(index + step);
                 break;
+            case KEYCODE_2:
+            case KEYCODE_8:
             case KEYCODE_DPAD_UP:
             case KEYCODE_DPAD_DOWN:
-                if (zoom) dy += key == KEYCODE_DPAD_UP ? 36 : -36;
+                if (zoom) dy += (key == KEYCODE_DPAD_UP || key == KEYCODE_2) ? 36 : -36;
                 break;
             default: return false;
         }
@@ -122,16 +128,11 @@ final class NokiaMediaViewer extends NokiaMediaPanel {
         return true;
     }
 
-    public void tap(int x, int y) {
-        if (zoom && (y < h / 4 || y > h * 3 / 4)) key(y < h / 2 ? KEYCODE_DPAD_UP : KEYCODE_DPAD_DOWN);
-        else key(x < w / 4 ? KEYCODE_DPAD_LEFT : x > 3 * w / 4 ? KEYCODE_DPAD_RIGHT : KEYCODE_DPAD_CENTER);
-    }
-
     void render(Canvas c) {
-        int bottom = h - 40;
-        box(c, 0, 0, w, bottom, 0xff081825);
+        int bottom = h - 46;
+        box(c, 0, 0, w, bottom, 0xff000000);
         if (bitmap == null) {
-            label(c, loading ? "Opening..." : "Cannot open image", bottom / 2, 15, false, WHITE);
+            label(c, loading ? "Opening..." : "Cannot open image", bottom / 2, 18, false, WHITE);
         } else {
             float scale = Math.min((float) w / bitmap.getWidth(), (float) bottom / bitmap.getHeight());
             if (zoom) scale *= 2.5f;
@@ -145,10 +146,10 @@ final class NokiaMediaViewer extends NokiaMediaPanel {
             c.drawBitmap(bitmap, null, new RectF(x, y, x + bw, y + bh), paint);
             c.restore();
         }
-        label(c, images.get(index).title(), h - 23, 15, true, INK);
+        label(c, images.get(index).title(), h - 27, 18, true, ink);
         String count = (index + 1) + " / " + images.size();
-        label(c, zoom ? "Scroll to move" : images.size() > 1 ? "<   " + count + "   >" : count,
-                h - 6, 13, false, BLUE);
+        label(c, zoom ? "2/4/6/8  Move" : images.size() > 1 ? count + "     4/6  Browse" : count,
+                h - 6, 16, false, ink);
     }
 
     void release() { bitmap = null; }

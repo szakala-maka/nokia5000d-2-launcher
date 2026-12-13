@@ -12,18 +12,16 @@ import java.io.*;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
-import static android.view.KeyEvent.*;
 import org.retro.nokia.Home.Page;
 import org.retro.nokia.Home.Row;
 
-/** All hit testing and rendering share the original 240 pixel coordinate system. */
+/** Render in the original 240 pixel coordinate system. */
 final class Screen extends View {
     private static final int TOP=46, KEYS=26, WHITE=Color.WHITE, BLACK=Color.BLACK;
     private final Home a;
     private final Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final LruCache<String,Bitmap> images=new LruCache<>(64);
     private int h,ink,bat,level;
-    private float scale,ox,oy,startX,startY;
     private String dir,operator="",message="";
     private boolean running;
     private Movie saver;
@@ -138,9 +136,9 @@ final class Screen extends View {
     @Override protected void onDraw(Canvas c) {
         int w=getWidth()-getPaddingLeft()-getPaddingRight(), height=getHeight()-getPaddingTop()-getPaddingBottom();
         if (w<=0 || height<=0) return;
-        scale=Math.min(w/240f,height/320f);
+        float scale=Math.min(w/240f,height/320f);
         h=Math.round(height/scale);
-        ox=getPaddingLeft()+(w-240*scale)/2; oy=getPaddingTop();
+        float ox=getPaddingLeft()+(w-240*scale)/2, oy=getPaddingTop();
         c.save(); c.translate(ox,oy); c.scale(scale,scale); c.clipRect(0,0,240,h);
         String theme=a.get("theme","Blue Impressions");
         dir="themes/"+theme+"/";
@@ -168,7 +166,8 @@ final class Screen extends View {
                     page.panel.draw(c,240,h-TOP-KEYS); c.restore();
                 } else rows(c,page);
             }
-            String[] keys=page==null?new String[]{"Go to","Menu","Names"}:
+            String[] keys=page==null?(a.shortcut<0?new String[]{"Go to","Menu","Names"}:
+                new String[]{"","Open","Back"}):
                 page.panel!=null?page.panel.keys():new String[]{page.left,page.center,page.main || page.title.equals("Profiles")?"Exit":"Back"};
             boolean pale=page!=null && ink==BLACK;
             if (page==null) image(c,"art/808.png",0,h-KEYS,240,KEYS);
@@ -182,8 +181,7 @@ final class Screen extends View {
             if (openingPage!=null) {
                 rect(c,0,0,240,h,0x77000000);
                 int top=h-147;
-                String popup=load(dir+"popup.png")==null?"themes/Blue Impressions/popup.png":dir+"popup.png";
-                image(c,popup,2,top,236,114);
+                popup(c,top,114);
                 label(c,"Opening "+openingTitle,9,top+25,19,true,BLACK,221,false);
                 int frame=(int)(elapsed/26)%23;
                 image(c,"art/701"+(frame==0?"":"-"+frame)+".png",10,top+82,220,24);
@@ -191,13 +189,18 @@ final class Screen extends View {
             }
             if (!message.isEmpty()) {
                 int y=h/2;
-                rect(c,7,y-28,233,y+28,0xee242424);
-                label(c,message,120,y+6,17,true,WHITE,214,true);
+                popup(c,y-43,86);
+                label(c,message,120,y+6,17,true,BLACK,214,true);
             }
         }
         c.restore();
     }
 
+    int ink() { return ink; }
+    void popup(Canvas c,int y,int height) {
+        String path=load(dir+"popup.png")==null?"themes/Blue Impressions/popup.png":dir+"popup.png";
+        image(c,path,2,y,236,height);
+    }
     private String time() {
         return LocalTime.now().format(DateTimeFormatter.ofPattern(a.get("clock","24 h").equals("12 h")?"hh:mm":"HH:mm",Locale.US));
     }
@@ -263,6 +266,7 @@ final class Screen extends View {
         if (a.get("active","Off").equals("On")) {
             int y=h-107;
             rect(c,4,y,236,y+58,0xbfffffff);
+            if (a.shortcut>=0) image(c,dir+"grid.png",5+a.shortcut*46,y+2,46,54);
             int[] ids={285,295,312,292,414};
             for (int i=0;i<5;i++) image(c,"art/"+ids[i]+".png",6+i*46,y+6,43,43);
         }
@@ -332,34 +336,5 @@ final class Screen extends View {
                 image(c,"art/23.png",225,y+thumb-3,15,3);
             }
         }
-    }
-    @Override public boolean onTouchEvent(MotionEvent e) {
-        float x=(e.getX()-ox)/scale, y=(e.getY()-oy)/scale;
-        if (e.getAction()==MotionEvent.ACTION_DOWN) { startX=x; startY=y; return true; }
-        if (e.getAction()!=MotionEvent.ACTION_UP || wake()) return true;
-        if (x<0 || x>=240 || y<0 || y>=h) return true;
-        Page page=a.page();
-        if (page!=null && page.panel!=null && startY>=TOP && startY<h-KEYS && y>=TOP && y<h-KEYS) {
-            page.panel.tap((int)x,(int)y-TOP); invalidate(); return true;
-        }
-        if (Math.abs(y-startY)>25 || Math.abs(x-startX)>30) {
-            if (Math.abs(y-startY)>Math.abs(x-startX)) {
-                if (page==null) a.menus.apps();
-                else for (int i=0;i<Math.min(5,1+(int)Math.abs(y-startY)/55);i++)
-                    a.key(y<startY?KEYCODE_DPAD_DOWN:KEYCODE_DPAD_UP);
-            } else a.key(x<startX?KEYCODE_DPAD_RIGHT:KEYCODE_BACK);
-        } else if (y>=h-KEYS) a.key(x<80?KEYCODE_SOFT_LEFT:x<160?KEYCODE_DPAD_CENTER:KEYCODE_SOFT_RIGHT);
-        else if (page==null) {
-            if (y<90) a.menus.org.alarm();
-            else if (y>=h-107 && y<h-49 && a.get("active","Off").equals("On"))
-                a.menus.shortcut(Math.max(0,Math.min(4,((int)x-5)/46)));
-            else a.menus.main();
-        } else if (y<TOP) a.key(KEYCODE_BACK);
-        else if (single(page)) a.key(x<35?KEYCODE_DPAD_LEFT:x>=205?KEYCODE_DPAD_RIGHT:KEYCODE_DPAD_CENTER);
-        else {
-            int cols=columns(page), i=(page.first+((int)y-TOP)/rowSize(page))*cols+(cols==3?Math.min(2,(int)x/76):0);
-            if (i<page.rows.size()) { page.selected=i; a.key(KEYCODE_DPAD_CENTER); }
-        }
-        return true;
     }
 }

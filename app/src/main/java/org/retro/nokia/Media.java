@@ -88,7 +88,7 @@ final class Media {
 
     void radio() {
         ui.menu("Radio", () -> {
-            ui.item("FM radio", "Open phone radio", () -> {
+            ui.icon("art/320.png", "FM radio", "Open phone radio", () -> {
                 for (String id : new String[]{"com.android.fmradio", "com.sec.android.app.fm",
                         "com.miui.fm", "com.motorola.fmplayer", "com.hmdglobal.app.fmradio"}) {
                     Intent app = ui.activity().getPackageManager().getLaunchIntentForPackage(id);
@@ -99,7 +99,7 @@ final class Media {
                 }
                 ui.launch(new Intent("android.intent.action.FM"));
             });
-            ui.item("Internet radio", "Open station website", () ->
+            ui.icon("art/354.png", "Internet radio", "Open station website", () ->
                     ui.edit("Station address", ui.prefs().getString("media.station", "https://"),
                             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, value -> {
                                 Uri uri = Uri.parse(value.trim());
@@ -117,18 +117,18 @@ final class Media {
     void player() {
         ui.menu("Music player", () -> {
             List<Entry> songs = library(AUDIO);
-            if (!songs.isEmpty()) ui.item("Play all", () -> open(songs, 0));
-            ui.item("All songs", count(songs), () -> documents("All songs", AUDIO));
+            if (!songs.isEmpty()) ui.icon("art/312.png", "Play all", "", () -> open(songs, 0));
+            ui.icon("art/344.png", "All songs", count(songs), () -> documents("All songs", AUDIO));
             ui.item("Tones", this::tones);
             ui.item("Recordings", this::recordings);
-            ui.item("Add music", () -> pick(AUDIO));
+            ui.icon("art/250.png", "Add music", "", () -> pick(AUDIO));
             ui.soft("Add", () -> pick(AUDIO), "Select");
         });
     }
 
     void recorder() {
         ui.menu("Voice recorder", () -> {
-            ui.item("Record", this::record);
+            ui.icon("art/337.png", "Record", "", this::record);
             ui.item("Recordings", this::recordings);
         });
     }
@@ -147,8 +147,10 @@ final class Media {
                 Arrays.sort(files, Comparator.comparing(File::getName).reversed());
                 for (File file : files) clips.add(new Entry(Uri.fromFile(file), file.getName(), "audio/mp4"));
             }
-            if (clips.isEmpty()) ui.item("Record new clip", "No recordings", this::record);
-            else {
+            if (clips.isEmpty()) {
+                ui.icon("art/337.png", "Record new clip", "No recordings", this::record);
+                ui.soft("", null, "Record");
+            } else {
                 rows(clips);
                 ui.soft("Delete", () -> remove(clips, true), "Play");
             }
@@ -169,7 +171,7 @@ final class Media {
             pictureFolder("Wallpapers", wallpapers);
             pictureFolder("Clip art", clips);
             pictureFolder("Frames", frames);
-            ui.item("Browse images", () -> pick(IMAGE));
+            ui.icon("art/250.png", "Browse images", "", () -> pick(IMAGE));
         });
     }
 
@@ -196,7 +198,7 @@ final class Media {
 
     private void assets(String title, List<Entry> items, String type) {
         ui.menu(title, () -> {
-            if (items.isEmpty()) ui.item("Browse files", () -> pick(type));
+            if (items.isEmpty()) ui.icon("art/250.png", "Browse files", "", () -> pick(type));
             else {
                 rows(items);
                 ui.soft("Browse", () -> pick(type), IMAGE.equals(type) ? "View" : "Play");
@@ -211,9 +213,10 @@ final class Media {
     private void documents(String title, String type) {
         ui.menu(title, () -> {
             List<Entry> items = library(type);
-            ui.item("Browse files", () -> pick(type));
+            ui.icon("art/250.png", "Browse files", "", () -> pick(type));
             rows(items);
-            if (!items.isEmpty()) ui.soft("Remove", () -> remove(items, false), "Open");
+            if (items.isEmpty()) ui.soft("", null, "Open");
+            else ui.soft("Remove", () -> remove(items, false), "Open");
         });
     }
 
@@ -221,9 +224,10 @@ final class Media {
         for (int i = 0; i < items.size(); i++) {
             int index = i;
             Entry entry = items.get(index);
-            if (entry.asset() != null && entry.type.startsWith(IMAGE))
-                ui.icon(entry.asset(), entry.title(), "", () -> open(items, index));
-            else ui.item(entry.name, () -> open(items, index));
+            boolean thumbnail = entry.asset() != null && entry.type.startsWith(IMAGE);
+            String icon = thumbnail ? entry.asset() : entry.type.startsWith(AUDIO) ? "art/248.png"
+                    : entry.type.startsWith(VIDEO) ? "art/435.png" : entry.type.startsWith(IMAGE) ? "art/342.png" : null;
+            ui.icon(icon, thumbnail ? entry.title() : entry.name, "", () -> open(items, index));
         }
     }
 

@@ -37,6 +37,7 @@ final class NokiaMediaRecorder extends NokiaMediaPanel {
 
     @SuppressWarnings("deprecation")
     void begin() {
+        audioArtwork("art/337.png");
         try {
             if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException();
             String stamp = new SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.ROOT).format(new Date());
@@ -117,38 +118,26 @@ final class NokiaMediaRecorder extends NokiaMediaPanel {
 
     boolean handle(int key) {
         if (key == KEYCODE_DPAD_CENTER || key == KEYCODE_MEDIA_PLAY_PAUSE) toggle();
-        else if (key == KEYCODE_SOFT_LEFT && started) finish();
+        else if ((key == KEYCODE_SOFT_LEFT || key == KEYCODE_MEDIA_STOP) && started) finish();
         else return false;
         return true;
     }
 
-    public void tap(int x, int y) { toggle(); }
-
     void render(Canvas c) {
-        int x = w / 2, y = h / 2;
-        paint.setColor(ICE);
-        c.drawCircle(x, y - 58, 31, paint);
-        if (!started) box(c, x - 12, y - 70, x + 12, y - 46, BLUE);
-        else if (paused) {
-            box(c, x - 12, y - 71, x - 4, y - 45, BLUE);
-            box(c, x + 4, y - 71, x + 12, y - 45, BLUE);
-        } else {
-            paint.setColor(0xffcc201b);
-            c.drawCircle(x, y - 58, 16, paint);
-        }
-        label(c, time(duration()), y + 7, 28, true, INK);
+        int y = h / 2;
+        String state = started ? paused ? "Paused" : "Recording" : result == null ? "Opening..." : result;
+        status(c, state, y - 64);
+        elapsed(c, duration(), y + 6);
         if (started) {
             int bars = Math.round((float) Math.sqrt(level / 32767f) * 20);
             for (int i = 0; i < 20; i++) {
-                int left = x - 99 + i * 10;
-                int color = i >= bars ? LINE : i < 15 ? 0xff159452 : i < 18 ? 0xffe6aa15 : 0xffc72b12;
-                box(c, left, y + 22, left + 8, y + 32, color);
+                int left = w / 2 - 99 + i * 10;
+                int color = i >= bars ? line : i < 15 ? ink : i < 18 ? 0xffe6aa15 : 0xffdb3426;
+                box(c, left, y + 27, left + 8, y + 37, color);
             }
         }
-        label(c, started ? paused ? "Paused" : "Recording" : result == null ? "Opening..." : result,
-                y + 59, 16, true, BLUE);
         if (started || "Saved to Recordings".equals(result))
-            label(c, output.getName(), y + 80, 13, false, INK);
+            label(c, output.getName(), y + 73, 16, false, ink);
     }
 
     void backgrounded() { if (started) finish(); }

@@ -1,32 +1,25 @@
 package org.retro.nokia;
 
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Shader;
 import android.text.InputType;
 import android.view.KeyEvent;
 
 /** Number entry uses the same logical coordinates as the Series 40 display. */
 final class CommsDial implements Ui.Panel {
-    private static final String DIGITS = "123456789*0#";
-    private static final String[] LETTERS = {
-        "", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz", "", "", ""
-    };
     private static final int LIMIT = 64;
-    private static final int INK = 0xff0c375a;
     private final Ui ui;
     private final Comms comms;
-    private Paint paint;
-    private final Shader[] backgrounds = new Shader[8];
     private String number;
-    private int selected = -1;
-    private int width, height, top;
+    private int cursor;
+    private long starTime;
 
     CommsDial(Ui ui, Comms comms, String number) {
-        this.ui = ui;
-        this.comms = comms;
-        this.number = number;
+        this.ui=ui;
+        this.comms=comms;
+        this.number=number;
+        cursor=number.length();
+        if (number.equals("*")) starTime=android.os.SystemClock.uptimeMillis();
     }
 
     // Reject invalid addresses in full. Never dial the numeric prefix of a sender ID.
@@ -46,68 +39,44 @@ final class CommsDial implements Ui.Panel {
 
     @Override public String title() { return "Enter number"; }
     @Override public String[] keys() {
-        return new String[]{"Options", selected < 0 ? "Call" : "Insert",
-            number.isEmpty() ? "Back" : "Clear"};
-    }
-
-    private void layout(int w, int h) {
-        width = w;
-        height = h;
-        top = h / 4;
+        return new String[]{"Options","Call",number.isEmpty()?"Back":"Clear"};
     }
 
     @Override public void draw(Canvas c, int w, int h) {
-        if (paint == null) paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        if (height != h || width != w) {
-            layout(w, h);
-            float rowHeight = (h - top) / 4f;
-            for (int i = 0; i < backgrounds.length; i++) {
-                float y = top + (i % 4) * rowHeight;
-                backgrounds[i] = new LinearGradient(0, y, 0, y + rowHeight,
-                        i < 4 ? 0xffffffff : 0xff479fd4, i < 4 ? 0xffcee4f8 : 0xff0757a2,
-                        Shader.TileMode.CLAMP);
+        int ink=ui.ink();
+        int size=34;
+        while (size>19 && ui.width(number,size,true)>w-16) size--;
+        int count=number.length()<=16?16:18;
+        while (count>1 && ui.width("888888888888888888".substring(0,count),size,true)>w-16) count--;
+        int lines=Math.max(1,(number.length()+count-1)/count);
+        int y=h-14-(lines-1)*(size+4);
+        Paint paint=new Paint();
+        paint.setColor(ink);
+        for (int i=0;i<lines;i++) {
+            int start=i*count,end=Math.min(start+count,number.length());
+            String line=number.substring(start,end);
+            float x=w-8-ui.width(line,size,true);
+            ui.text(c,line,x,y,size,true,ink);
+            if (cursor>=start && (cursor<end || (cursor==end && i==lines-1))) {
+                float caret=x+ui.width(number.substring(start,cursor),size,true);
+                c.drawRect(caret,y-size+2,caret+1.5f,y+2,paint);
             }
-        }
-        c.drawColor(0xffecf6ff);
-        String shown = number;
-        int size = 27;
-        while (size > 16 && ui.width(shown, size, true) > w - 48) size--;
-        if (ui.width(shown, size, true) > w - 48) {
-            int start = 1;
-            while (start < number.length() &&
-                    ui.width("..." + number.substring(start), size, true) > w - 48) start++;
-            shown = "..." + number.substring(start);
-        }
-        ui.text(c, "+", 11, top / 2f + 7, 22, true, 0xff16659d);
-        ui.text(c, shown, w - 10 - ui.width(shown, size, true), top / 2f + size / 3f, size, true, INK);
-        paint.setColor(0xff24608e);
-        c.drawRect(w - 7, top / 2f - 13, w - 5, top / 2f + 13, paint);
-        float cell = (h - top) / 4f;
-        for (int i = 0; i < DIGITS.length(); i++) {
-            float left = (i % 3) * w / 3f, y = top + (i / 3) * cell;
-            float right = left + w / 3f;
-            boolean focus = selected == i;
-            paint.setColor(0xff82a9c5);
-            c.drawRoundRect(left + 2, y + 1, right - 2, y + cell - 1, 5, 5, paint);
-            paint.setShader(backgrounds[i / 3 + (focus ? 4 : 0)]);
-            c.drawRoundRect(left + 3, y + 2, right - 3, y + cell - 2, 4, 4, paint);
-            paint.setShader(null);
-            String key = DIGITS.substring(i, i + 1);
-            String letters = LETTERS[i];
-            float x = (left + right - ui.width(key, 22, true)) / 2;
-            if (!letters.isEmpty()) x -= (ui.width(letters, 12, false) + 4) / 2;
-            float baseline = y + cell / 2 + 7;
-            ui.text(c, key, x, baseline, 22, true, focus ? 0xffffffff : INK);
-            ui.text(c, letters, x + ui.width(key, 22, true) + 4, baseline, 12, false,
-                    focus ? 0xffffffff : 0xff275a85);
+            y+=size+4;
         }
     }
 
+    void clear() { number=""; cursor=0; ui.refresh(); }
+
     private void insert(char ch) {
-        if (number.length() >= LIMIT) ui.note("Number too long");
-        else if (ch == '+') {
-            if (!number.startsWith("+")) number = "+" + number;
-        } else number += ch;
+        if (number.length()>=LIMIT) { ui.note("Number too long"); return; }
+        if (ch=='+') {
+            if (number.startsWith("+")) return;
+            number="+"+number;
+        } else {
+            if (cursor==0 && number.startsWith("+")) cursor=1;
+            number=number.substring(0,cursor)+ch+number.substring(cursor);
+        }
+        cursor++;
         ui.refresh();
     }
 
@@ -115,7 +84,7 @@ final class CommsDial implements Ui.Panel {
         ui.edit("Phone number", number, InputType.TYPE_CLASS_PHONE, value -> {
             String result = normalize(value);
             if (!value.trim().isEmpty() && result.isEmpty()) ui.note("Invalid number");
-            else number = result;
+            else { number=result; cursor=number.length(); }
             ui.refresh();
         });
     }
@@ -127,59 +96,41 @@ final class CommsDial implements Ui.Panel {
             ui.item("Save contact", () -> comms.saveContact(number));
             ui.item("Edit number", () -> { ui.back(); edit(); });
             ui.item("Insert +", () -> { ui.back(); insert('+'); });
-            ui.item("Clear all", () -> { number = ""; ui.back(); });
+            ui.item("Clear all", () -> { clear(); ui.back(); });
         });
     }
 
-    @Override public void tap(int x, int y) {
-        if (x < 0 || x >= width || y < 0 || y >= height) return;
-        selected = -1;
-        if (y >= top) insert(DIGITS.charAt((y - top) * 4 / (height - top) * 3 + x * 3 / width));
-        else if (x < 34) insert('+');
-        else edit();
-    }
-
     @Override public boolean key(int key) {
-        if (key >= KeyEvent.KEYCODE_0 && key <= KeyEvent.KEYCODE_9) {
-            selected = -1;
-            insert((char) ('0' + key - KeyEvent.KEYCODE_0));
+        if (key!=KeyEvent.KEYCODE_STAR) starTime=0;
+        if (key>=KeyEvent.KEYCODE_0 && key<=KeyEvent.KEYCODE_9) {
+            insert((char)('0'+key-KeyEvent.KEYCODE_0));
             return true;
         }
-        if (key >= KeyEvent.KEYCODE_NUMPAD_0 && key <= KeyEvent.KEYCODE_NUMPAD_9)
-            return key(KeyEvent.KEYCODE_0 + key - KeyEvent.KEYCODE_NUMPAD_0);
         switch (key) {
             case KeyEvent.KEYCODE_SOFT_LEFT: options(); break;
             case KeyEvent.KEYCODE_SOFT_RIGHT:
             case KeyEvent.KEYCODE_DEL:
                 if (number.isEmpty()) ui.back();
-                else {
-                    number = number.substring(0, number.length() - 1);
-                    ui.refresh();
+                else if (cursor>0) {
+                    number=number.substring(0,cursor-1)+number.substring(cursor);
+                    cursor--;
                 }
                 break;
-            case KeyEvent.KEYCODE_BACK: ui.back(); break;
             case KeyEvent.KEYCODE_STAR:
-            case KeyEvent.KEYCODE_NUMPAD_MULTIPLY: selected = -1; insert('*'); break;
-            case KeyEvent.KEYCODE_POUND: selected = -1; insert('#'); break;
-            case KeyEvent.KEYCODE_PLUS:
-            case KeyEvent.KEYCODE_NUMPAD_ADD: selected = -1; insert('+'); break;
+                long now=android.os.SystemClock.uptimeMillis();
+                if (cursor==1 && number.startsWith("*") && starTime>0 && now-starTime<850) {
+                    number="+"+number.substring(1);
+                    starTime=0;
+                } else { insert('*'); starTime=now; }
+                break;
+            case KeyEvent.KEYCODE_POUND: insert('#'); break;
+            case KeyEvent.KEYCODE_PLUS: insert('+'); break;
             case KeyEvent.KEYCODE_DPAD_CENTER:
-                if (selected >= 0) insert(DIGITS.charAt(selected));
-                else comms.call(number);
-                break;
-            case KeyEvent.KEYCODE_ENTER:
-            case KeyEvent.KEYCODE_NUMPAD_ENTER:
             case KeyEvent.KEYCODE_CALL: comms.call(number); break;
-            case KeyEvent.KEYCODE_DPAD_UP:
-            case KeyEvent.KEYCODE_DPAD_DOWN:
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-                if (selected < 0) selected = key == KeyEvent.KEYCODE_DPAD_UP ? 10 : 0;
-                else if (key == KeyEvent.KEYCODE_DPAD_UP) selected = selected < 3 ? -1 : selected - 3;
-                else if (key == KeyEvent.KEYCODE_DPAD_DOWN) selected = selected > 8 ? -1 : selected + 3;
-                else selected = (selected + (key == KeyEvent.KEYCODE_DPAD_LEFT ? 11 : 1)) % 12;
-                ui.refresh();
-                break;
+            case KeyEvent.KEYCODE_DPAD_UP: cursor=0; break;
+            case KeyEvent.KEYCODE_DPAD_DOWN: cursor=number.length(); break;
+            case KeyEvent.KEYCODE_DPAD_LEFT: cursor=Math.max(0,cursor-1); break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: cursor=Math.min(number.length(),cursor+1); break;
             default: return false;
         }
         return true;

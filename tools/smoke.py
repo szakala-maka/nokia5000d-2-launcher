@@ -46,7 +46,7 @@ def main():
     assert len(titles)==9, 'Repeated submenu titles'
     keys('KEYCODE_7','KEYCODE_5','KEYCODE_2','PLUS','KEYCODE_3','EQUALS')
     shot('calculator')
-    keys('BACK','BACK','BACK','DPAD_UP')
+    keys('ESCAPE','BACK','BACK','DPAD_UP')
     shot('android')
     keys('BACK','KEYCODE_1','KEYCODE_2','KEYCODE_3')
     shot('dial')

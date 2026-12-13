@@ -15,7 +15,7 @@ for n,name in enumerate(['gammon','bloxx','snake'],1):
     print(name,focus,flush=True)
     if 'JmeActivity' not in focus:
         shot(name+'-error')
-        continue
+        raise AssertionError(name)
     before=shot(name+'-start',3)
     keys('23')
     after=shot(name+'-select',3)
@@ -23,6 +23,12 @@ for n,name in enumerate(['gammon','bloxx','snake'],1):
     shot(name+'-action',2)
     assert 'JmeActivity' in foreground(),name
     print(name,'frame changed',bool(ImageChops.difference(before,after).getbbox()))
-    keys('BACK')
+    if name=='snake':
+        keys('BACK')
+        time.sleep(1)
+        assert 'JmeActivity' in foreground(), 'Short Back exited the host'
+        adb('shell','input keyevent --longpress BACK')
+    else:
+        keys('ESCAPE')
     time.sleep(2)
     assert '.Home' in foreground(),name

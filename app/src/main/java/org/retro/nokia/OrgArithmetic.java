@@ -14,6 +14,10 @@ final class OrgArithmetic {
 
     String display() { return entry; }
 
+    boolean waitingForOperand() { return fresh && !operator.isEmpty(); }
+
+    boolean canClear() { return !operator.isEmpty() || !entry.equals("0"); }
+
     String pending() {
         return operator.isEmpty() ? "" : format(left) + " " + operator;
     }
@@ -38,10 +42,13 @@ final class OrgArithmetic {
             switch (key) {
                 case "C" -> { }
                 case "Del" -> {
-                    if (fresh) entry = "0";
-                    else entry = entry.substring(0, entry.length() - 1);
-                    if (entry.isEmpty() || entry.equals("-")) entry = "0";
-                    fresh = false;
+                    if (waitingForOperand()) {
+                        operator = "";
+                        break;
+                    }
+                    entry = fresh ? "" : entry.substring(0, entry.length() - 1);
+                    fresh = entry.isEmpty() || entry.equals("-");
+                    if (fresh) entry = operator.isEmpty() ? "0" : format(left);
                 }
                 case "+/-" -> {
                     if (fresh && !operator.isEmpty()) entry = "0";

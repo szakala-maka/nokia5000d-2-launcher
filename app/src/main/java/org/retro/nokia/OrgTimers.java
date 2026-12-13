@@ -123,44 +123,36 @@ final class OrgTimers {
             return clock.elapsed(SystemClock.elapsedRealtime()) == 0 ? "Start" : "Continue";
         }
 
-        private String secondary() {
-            if (clock.running()) return down ? "Reset" : "Lap";
-            return down && clock.elapsed(SystemClock.elapsedRealtime()) == 0 ? "Set time" : "Reset";
+        public String[] keys() {
+            String left = down ? "Options" : clock.running() ? "Lap"
+                    : clock.elapsed(SystemClock.elapsedRealtime()) > 0 ? "Reset" : "";
+            return new String[]{left, action(), "Back"};
         }
-
-        public String[] keys() { return new String[]{down ? "Options" : secondary(), action(), "Back"}; }
 
         void render(Canvas c) {
             long elapsed = clock.elapsed(SystemClock.elapsedRealtime());
             String status = finished() ? "Time is up" : clock.running() ? "Running"
                     : elapsed == 0 ? "Ready" : "Stopped";
             String number = down ? OrgTimePicker.duration(Math.max(0, remaining() + 999) / 1000) : time(elapsed);
-            box(c, 0, 0, w, 82, ICE);
-            center(c, status, w / 2, 18, 15, true, BLUE);
-            center(c, number, w / 2, 52, fit(number, 33, w - 12, true), true, INK);
-            int controls = h - 43;
+            center(c, status, w / 2, 19, 18, true, ink);
+            digital(c, number, w / 2, 58, 42, w - 16, ink);
             if (down) {
-                box(c, 10, 86, w - 10, 96, LINE);
+                box(c, 10, 93, w - 10, 99, line);
                 float fraction = (float) Math.max(0, remaining()) / (seconds * 1000L);
-                box(c, 10, 86, 10 + (w - 20) * fraction, 96, BLUE);
-                center(c, "Duration  " + OrgTimePicker.duration(seconds), w / 2, 121, 16, true, INK);
-                center(c, "Keep launcher open for alert", w / 2, 151, 14, false, MUTED);
-                if (!clock.running()) center(c, "Options for Clock timer", w / 2, 172, 14, false, MUTED);
+                box(c, 10, 93, 10 + (w - 20) * fraction, 99, ink);
+                center(c, "Duration  " + OrgTimePicker.duration(seconds), w / 2, 126, 18, false, ink);
+                center(c, "Keep launcher open for alert", w / 2, h - 24, 15, false, muted);
             } else if (splits.length() == 0) {
-                center(c, "No laps", w / 2, (82 + controls) / 2, 16, false, MUTED);
+                center(c, "No laps", w / 2, (82 + h) / 2, 17, false, muted);
             } else {
-                for (int i = splits.length() - 1 - offset, y = 96; i >= 0 && y + 11 < controls; i--, y += 24) {
+                for (int i = splits.length() - 1 - offset, y = 100; i >= 0 && y + 12 <= h; i--, y += 24) {
                     long lap = splits.optLong(i) - (i == 0 ? 0 : splits.optLong(i - 1));
-                    ui.text(c, "Lap " + (i + 1), 9, y + 5, 15, true, BLUE);
+                    ui.text(c, "Lap " + (i + 1), 9, y + 5, 17, false, muted);
                     String value = time(lap);
-                    ui.text(c, value, w - 9 - ui.width(value, 16, true), y + 5, 16, true, INK);
-                    box(c, 8, y + 11, w - 8, y + 12, LINE);
+                    ui.text(c, value, w - 9 - ui.width(value, 18, true), y + 5, 18, true, ink);
+                    box(c, 8, y + 11, w - 8, y + 12, line);
                 }
             }
-            box(c, 4, controls, w / 2 - 2, h - 4, BLUE);
-            box(c, w / 2 + 2, controls, w - 4, h - 4, ICE);
-            center(c, action(), w / 4, controls + 19, 17, true, WHITE);
-            center(c, secondary(), 3 * w / 4, controls + 19, 17, true, BLUE);
             handler.removeCallbacks(tick);
             if (clock.running()) {
                 if (finished()) handler.post(expiry);
@@ -224,18 +216,11 @@ final class OrgTimers {
             else if (down && k == KEYCODE_SOFT_LEFT) options();
             else if (k == KEYCODE_SOFT_LEFT || k == KEYCODE_DPAD_RIGHT) secondAction();
             else if (!down && (k == KEYCODE_DPAD_UP || k == KEYCODE_DPAD_DOWN)) {
-                offset = Math.max(0, Math.min(splits.length() - 1, offset + (k == KEYCODE_DPAD_UP ? 1 : -1)));
+                int visible = Math.max(1, (h - 88) / 24);
+                offset = Math.max(0, Math.min(splits.length() - visible, offset + (k == KEYCODE_DPAD_DOWN ? 1 : -1)));
                 ui.refresh();
             } else return false;
             return true;
-        }
-
-        public void tap(int x, int y) {
-            if (y >= h - 43) {
-                if (x < w / 2) toggle();
-                else secondAction();
-            } else if (down && !timer.running()) setTime();
-            else if (!down && splits.length() > 0) key(y < h / 2 ? KEYCODE_DPAD_UP : KEYCODE_DPAD_DOWN);
         }
     }
 }

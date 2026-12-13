@@ -33,10 +33,10 @@ interface Ui {
         String title();
         String[] keys(); // left, middle, right
         void draw(Canvas canvas, int width, int height); // below title and above keys, width 240
-        boolean key(int keyCode); // Android keycodes, incl SOFT_LEFT, DPAD_CENTER, BACK
-        default void tap(int x, int y) {}
+        boolean key(int keyCode); // Android keycodes, incl SOFT_LEFT, DPAD_CENTER, SOFT_RIGHT
         default void close() {}
     }
+    int ink();
     void text(Canvas c,String s,float x,float baseline,int size,boolean bold,int color);
     float width(String s,int size,boolean bold);
 }

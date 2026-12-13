@@ -1,0 +1,60 @@
+"""Exercise the launcher with hardware-key events on an isolated test AVD."""
+from smoke import adb, keys, shot
+from PIL import ImageChops
+
+def body(image):
+    w,h=image.size
+    return image.crop((0,int(w*.10),w,h))
+
+def same(a,b):
+    return not ImageChops.difference(body(a),body(b)).getbbox()
+
+def press(*codes):
+    keys(*(f'KEYCODE_{k}' if isinstance(k,int) else k for k in codes))
+
+adb('shell','am force-stop org.retro.nokia; am start -W -n org.retro.nokia/.Home')
+idle=shot('key-idle',2)
+adb('shell','input tap 120 195; input swipe 180 400 180 30 180')
+assert same(idle,shot('key-untouched')), 'unexpected touch navigation'
+press('MENU')
+go=shot('key-go')
+assert not same(idle,go)
+press('BACK','ENTER',4,1)
+profiles=shot('key-profiles')
+press('BACK')
+assert same(idle,shot('key-exit')), 'Profiles Exit should return to standby'
+press('NUMPAD_1',2,3)
+number=shot('key-number')
+press('DPAD_LEFT','BACK',2,'DPAD_RIGHT')
+assert same(number,shot('key-cursor')), 'Clear and insert at cursor failed'
+adb('shell','input keyevent --longpress BACK')
+empty=shot('key-clear')
+assert not same(number,empty) and not same(empty,idle)
+press('BACK')
+assert same(idle,shot('key-return')), 'Back from empty dialler failed'
+press('DPAD_LEFT',2)
+editor=shot('key-empty')
+press(4,4,'DPAD_RIGHT',4,4,4)
+typed=shot('key-hi',1.3)
+assert not same(editor,typed)
+press('STAR')
+symbols=shot('key-symbols')
+assert not same(typed,symbols)
+press('DPAD_RIGHT','ENTER','BACK')
+assert same(typed,shot('key-deleted')), 'Symbol insert and Clear failed'
+press('ENTER',2)
+assert same(typed,shot('key-restored')), 'Reopening message changed editor text'
+press('BACK','BACK')
+assert same(editor,shot('key-erased'))
+press('BACK','BACK','ENTER',7,2)
+shot('key-calendar')
+press('BACK',1,1)
+shot('key-alarm')
+press('BACK','BACK',6)
+shot('key-countdown')
+press('BACK','BACK',5,4,1)
+shot('key-player',2)
+press('BACK','BACK','BACK',8,2,1,1,1,'POUND',4,'STAR',5,'ENTER')
+shot('key-conversion')
+assert b'.Home' in adb('shell','dumpsys window | grep mCurrentFocus')
+print('Keypad regressions passed. Inspect app panels in build/screens.')

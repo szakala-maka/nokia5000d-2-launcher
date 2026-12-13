@@ -23,7 +23,13 @@ public final class JmeActivity extends Activity implements JmeRuntime.Host {
     private Lcd lcd;
     private static final int EXIT_KEY=-9; // Host control, never sent to MIDP.
     private final SparseIntArray pressed=new SparseIntArray();
-    private boolean started;
+    private boolean started, backDown;
+    private final Runnable exitOnHold = () -> {
+        if (backDown) {
+            backDown = false;
+            ended();
+        }
+    };
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
@@ -56,6 +62,7 @@ public final class JmeActivity extends Activity implements JmeRuntime.Host {
         });
     }
     static MIDlet load(android.content.Context context,JmeRuntime runtime,File cache)throws Exception{
+        org.retro.nokia.jme.midp.lcdui.Form.loadTheme(context.getAssets());
         String app=runtime.app;
         String base="jme/"+app+"/";
         Properties metadata=new Properties();
@@ -102,13 +109,17 @@ public final class JmeActivity extends Activity implements JmeRuntime.Host {
             try{started=true;midlet.startOriginal();}catch(Throwable e){failure(e);}
         });
     }
+    private void releaseKeys() {
+        if (lcd != null) lcd.removeCallbacks(exitOnHold);
+        backDown = false;
+        while (pressed.size() > 0) release(pressed.keyAt(0), true);
+    }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused) releaseKeys();
+    }
     @Override protected void onPause(){
-        if (lcd != null) lcd.release();
-        for (int i = 0; i < pressed.size(); i++) {
-            int held = pressed.valueAt(i);
-            if (held != EXIT_KEY) queue.post(() -> runtime.key(held, 1));
-        }
-        pressed.clear();
+        releaseKeys();
         if(queue!=null)queue.post(()->{
             if(started&&!runtime.stopped){
                 try{midlet.pauseOriginal();}catch(Throwable e){failure(e);}
@@ -150,93 +161,114 @@ public final class JmeActivity extends Activity implements JmeRuntime.Host {
             finish();
         });
     }
-    private int translate(KeyEvent event){
-        int code=event.getKeyCode();
-        if(code==KeyEvent.KEYCODE_F1||code==KeyEvent.KEYCODE_SOFT_LEFT||code==KeyEvent.KEYCODE_MENU)return -6;
-        if(code==KeyEvent.KEYCODE_F2||code==KeyEvent.KEYCODE_SOFT_RIGHT)return -7;
-        switch(code){
-            case KeyEvent.KEYCODE_DPAD_UP:return -1;
-            case KeyEvent.KEYCODE_DPAD_DOWN:return -2;
-            case KeyEvent.KEYCODE_DPAD_LEFT:return -3;
-            case KeyEvent.KEYCODE_DPAD_RIGHT:return -4;
-            case KeyEvent.KEYCODE_DPAD_CENTER:case KeyEvent.KEYCODE_ENTER:case KeyEvent.KEYCODE_NUMPAD_ENTER:return -5;
-            case KeyEvent.KEYCODE_CLEAR:case KeyEvent.KEYCODE_DEL:return -8;
-            case KeyEvent.KEYCODE_PLUS:return '+';
-            case KeyEvent.KEYCODE_STAR:return '*';
-            case KeyEvent.KEYCODE_POUND:return '#';
-            default:return event.getUnicodeChar();
+    private int translate(KeyEvent event) {
+        int code = event.getKeyCode();
+        if (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) {
+            int symbol = event.getUnicodeChar();
+            if (symbol == '*' || symbol == '#') return symbol;
+            return '0' + code - KeyEvent.KEYCODE_0;
+        }
+        if (code >= KeyEvent.KEYCODE_NUMPAD_0 && code <= KeyEvent.KEYCODE_NUMPAD_9)
+            return '0' + code - KeyEvent.KEYCODE_NUMPAD_0;
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_UP: return -1;
+            case KeyEvent.KEYCODE_DPAD_DOWN: return -2;
+            case KeyEvent.KEYCODE_DPAD_LEFT: return -3;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return -4;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER: return -5;
+            case KeyEvent.KEYCODE_MENU:
+            case KeyEvent.KEYCODE_F1:
+            case KeyEvent.KEYCODE_SOFT_LEFT: return -6;
+            case KeyEvent.KEYCODE_F2:
+            case KeyEvent.KEYCODE_SOFT_RIGHT: return -7;
+            case KeyEvent.KEYCODE_CLEAR:
+            case KeyEvent.KEYCODE_DEL: return -8;
+            case KeyEvent.KEYCODE_ESCAPE:
+            case KeyEvent.KEYCODE_ENDCALL: return EXIT_KEY;
+            case KeyEvent.KEYCODE_PLUS: return '+';
+            case KeyEvent.KEYCODE_NUMPAD_MULTIPLY:
+            case KeyEvent.KEYCODE_STAR: return '*';
+            case KeyEvent.KEYCODE_POUND: return '#';
+            default: return event.getUnicodeChar();
         }
     }
-    @Override public boolean dispatchKeyEvent(KeyEvent raw){
-        KeyEvent event=raw;
-        int code=event.getKeyCode();
-        if(code==KeyEvent.KEYCODE_BACK)return super.dispatchKeyEvent(event);
-        if(event.getAction()!=KeyEvent.ACTION_DOWN&&event.getAction()!=KeyEvent.ACTION_UP)
-            return super.dispatchKeyEvent(event);
-        // Pair releases with the MIDP key originally pressed, even if modifiers change.
-        int source=raw.getKeyCode()==KeyEvent.KEYCODE_UNKNOWN?-raw.getScanCode():raw.getKeyCode();
-        int held=pressed.get(source);
-        boolean first=event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0;
-        boolean exit=code==KeyEvent.KEYCODE_ESCAPE||code==KeyEvent.KEYCODE_ENDCALL;
-        int key=!first&&held!=0?held:exit?EXIT_KEY:translate(event);
-        if(key==EXIT_KEY){
-            if(first&&!event.isCanceled())pressed.put(source,EXIT_KEY);
-            if(event.getAction()==KeyEvent.ACTION_UP){
-                pressed.delete(source);
-                if(held==EXIT_KEY&&exit&&!event.isCanceled()&&event.getRepeatCount()==0)ended();
+
+    private void sendKey(int key, int action) {
+        queue.post(() -> runtime.key(key, action));
+    }
+
+    private void release(int source, boolean canceled) {
+        int key = pressed.get(source);
+        pressed.delete(source);
+        if (key == EXIT_KEY) {
+            if (!canceled) ended();
+        } else if (key != 0 && pressed.indexOfValue(key) < 0) {
+            sendKey(key, 1);
+        }
+    }
+
+    // Delay the right softkey until release so an exit never activates a game command.
+    private void handleBack(KeyEvent event) {
+        if (event.isCanceled()) {
+            backDown = false;
+            lcd.removeCallbacks(exitOnHold);
+        } else if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (!backDown && event.getRepeatCount() == 0) {
+                backDown = true;
+                lcd.postDelayed(exitOnHold, ViewConfiguration.getLongPressTimeout());
             }
+            if (event.isLongPress()) exitOnHold.run();
+        } else if (backDown) {
+            lcd.removeCallbacks(exitOnHold);
+            backDown = false;
+            if (event.getEventTime() - event.getDownTime() >= ViewConfiguration.getLongPressTimeout()) {
+                ended();
+            } else if (pressed.indexOfValue(-7) < 0) {
+                sendKey(-7, 0);
+                sendKey(-7, 1);
+            }
+        }
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        int action = event.getAction();
+        if (queue == null || (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP))
+            return super.dispatchKeyEvent(event);
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            handleBack(event);
             return true;
         }
-        if(key==0||queue==null)return super.dispatchKeyEvent(event);
-        int action;
-        if(event.getAction()==KeyEvent.ACTION_UP){
-            // A canceled UP still releases a held Canvas key. Never invent a press.
-            if(held==0)return true;
-            pressed.delete(source);
-            action=1;
-        }else if(event.isCanceled())return true;
-        else if(event.getRepeatCount()>0){
-            if(held==0)return true;
-            action=2;
-        }else{
-            pressed.put(source,key);
-            action=0;
+
+        // Match the original press even if a modifier changed before release.
+        int source = event.getKeyCode() == KeyEvent.KEYCODE_UNKNOWN ? -event.getScanCode() : event.getKeyCode();
+        int held = pressed.get(source);
+        int key = held == 0 ? translate(event) : held;
+        if (key == 0) return super.dispatchKeyEvent(event);
+        if (action == KeyEvent.ACTION_UP || event.isCanceled()) {
+            release(source, event.isCanceled());
+        } else if (event.getRepeatCount() > 0) {
+            if (held != 0 && held != EXIT_KEY) sendKey(held, 2);
+        } else if (held == 0) {
+            // Enter and center, for example, can both be down at once.
+            if (key != EXIT_KEY && pressed.indexOfValue(key) < 0) sendKey(key, 0);
+            pressed.put(source, key);
         }
-        queue.post(()->runtime.key(key,action));return true;
+        return true;
     }
+
     private final class Lcd extends View {
-        final Bitmap front=Bitmap.createBitmap(240,320,Bitmap.Config.ARGB_8888);
-        final Canvas buffer=new Canvas(front);
-        final Paint pixels=new Paint();
-        private static final int SWITCH = -10;
-        private final int[][] layouts = {
-            {-6, -1, -7, -3, -5, -4, SWITCH, -2, -8},
-            {'1','2','3', '4','5','6', '7','8','9', '*','0','#', -6,SWITCH,-7}
-        };
-        private final String[][] labels = {
-            {"\u2014", "\u25b2", "\u2014", "\u25c0", "OK", "\u25b6", "123", "\u25bc", "C"},
-            {"1","2","3", "4","5","6", "7","8","9", "*","0","#", "\u2014","D-pad","\u2014"}
-        };
-        private final Paint pad = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Bitmap front = Bitmap.createBitmap(240, 320, Bitmap.Config.ARGB_8888);
+        private final Canvas buffer = new Canvas(front);
+        private final Paint pixels = new Paint();
         private final Rect display = new Rect();
-        private int layout, held;
-        private float left, top, cellWidth, cellHeight;
-        private final Runnable repeat = new Runnable() {
-            @Override public void run() {
-                if (held == 0) return;
-                int key = held;
-                queue.post(() -> runtime.key(key, 2));
-                postDelayed(this, 100);
-            }
-        };
 
         Lcd() {
             super(JmeActivity.this);
             front.setDensity(Bitmap.DENSITY_NONE);
             pixels.setFilterBitmap(false);
             setBackgroundColor(Color.BLACK);
-            pad.setTextAlign(Paint.Align.CENTER);
-            pad.setTypeface(Typeface.DEFAULT_BOLD);
         }
 
         synchronized void present(Bitmap frame) {
@@ -247,67 +279,14 @@ public final class JmeActivity extends Activity implements JmeRuntime.Host {
         @Override protected synchronized void onDraw(Canvas c) {
             int width = getWidth() - getPaddingLeft() - getPaddingRight();
             int height = getHeight() - getPaddingTop() - getPaddingBottom();
-            if (width <= 0 || height <= 0) return;
-            float density = getResources().getDisplayMetrics().density;
-            float padHeight = Math.min(height * .32f, 226 * density);
-            int w = Math.min(width, (int)((height - padHeight) * .75f));
-            int h = w * 4 / 3;
+            // Whole-pixel bounds keep the exact 3:4 ratio even on odd-sized windows.
+            int unit = Math.min(width / 3, height / 4);
+            if (unit <= 0) return;
+            int w = unit * 3, h = unit * 4;
             int x = getPaddingLeft() + (width - w) / 2;
-            int y = getPaddingTop() + (int)(height - padHeight - h) / 2;
+            int y = getPaddingTop() + (height - h) / 2;
             display.set(x, y, x + w, y + h);
             c.drawBitmap(front, null, display, pixels);
-
-            cellWidth = Math.min(width / 3f, 144 * density);
-            cellHeight = padHeight / (layouts[layout].length / 3);
-            left = getPaddingLeft() + (width - 3 * cellWidth) / 2f;
-            top = y + h;
-            float gap = Math.min(cellHeight * .05f, 3 * density);
-            pad.setTextSize(Math.min(cellHeight * .43f, 19 * density));
-            for (int i = 0; i < layouts[layout].length; i++) {
-                float l = left + i % 3 * cellWidth;
-                float t = top + i / 3 * cellHeight;
-                int key = layouts[layout][i];
-                pad.setColor(key == held ? 0xff54862a : key == -5 ? 0xff344932 : 0xff25292c);
-                c.drawRoundRect(l + gap, t + gap, l + cellWidth - gap, t + cellHeight - gap,
-                        3 * gap, 3 * gap, pad);
-                pad.setColor(Color.WHITE);
-                c.drawText(labels[layout][i], l + cellWidth / 2,
-                        t + (cellHeight - pad.ascent() - pad.descent()) / 2, pad);
-            }
-        }
-
-        @Override public boolean onTouchEvent(MotionEvent event) {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                float x = event.getX() - left, y = event.getY() - top;
-                int key;
-                if (display.contains((int)event.getX(), (int)event.getY())) {
-                    key = -5;
-                } else {
-                    if (x < 0 || y < 0 || x >= 3 * cellWidth || cellHeight <= 0) return false;
-                    int index = (int)(y / cellHeight) * 3 + (int)(x / cellWidth);
-                    if (index >= layouts[layout].length) return false;
-                    key = layouts[layout][index];
-                }
-                if (key == SWITCH) {
-                    layout ^= 1;
-                } else {
-                    held = key;
-                    queue.post(() -> runtime.key(key, 0));
-                    postDelayed(repeat, 420);
-                }
-                invalidate();
-            } else if (event.getActionMasked() == MotionEvent.ACTION_UP
-                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) release();
-            return true;
-        }
-
-        void release() {
-            removeCallbacks(repeat);
-            if (held == 0) return;
-            int key = held;
-            held = 0;
-            queue.post(() -> runtime.key(key, 1));
-            invalidate();
         }
     }
 }

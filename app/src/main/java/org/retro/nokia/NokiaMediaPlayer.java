@@ -6,9 +6,6 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.AssetFileDescriptor;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
-import android.graphics.Path;
-import android.graphics.Shader;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -58,6 +55,7 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
     }
 
     void begin() {
+        audioArtwork("art/335.png");
         IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         if (Build.VERSION.SDK_INT >= 33)
             ui.activity().registerReceiver(unplugged, filter, Context.RECEIVER_NOT_EXPORTED);
@@ -186,10 +184,10 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
         ui.refresh();
     }
 
-    private void seek(int target) {
+    private void seek(long target) {
         if (player == null || duration <= 0) return;
         finished = false;
-        position = Math.max(0, Math.min(target, duration - 1));
+        position = (int) Math.max(0, Math.min(target, duration - 1));
         try { player.seekTo(position); }
         catch (IllegalStateException error) { failed(); }
     }
@@ -211,21 +209,24 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
                 repeat = (repeat + 1) % 3;
                 if (player != null) player.setLooping(repeat == 2);
                 break;
+            case KEYCODE_1:
             case KEYCODE_MEDIA_PREVIOUS:
             case KEYCODE_DPAD_LEFT: load(index - 1); break;
+            case KEYCODE_3:
             case KEYCODE_MEDIA_NEXT:
             case KEYCODE_DPAD_RIGHT: load(index + 1); break;
+            case KEYCODE_2:
             case KEYCODE_DPAD_UP: volume(true); break;
+            case KEYCODE_8:
             case KEYCODE_DPAD_DOWN: volume(false); break;
             case KEYCODE_MEDIA_REWIND:
-            case KEYCODE_4: seek(position - 10000); break;
+            case KEYCODE_4: seek(position - seekStep()); break;
             case KEYCODE_MEDIA_FAST_FORWARD:
-            case KEYCODE_6: seek(position + 10000); break;
+            case KEYCODE_6: seek(position + seekStep()); break;
             case KEYCODE_MEDIA_PAUSE: pause(); break;
             case KEYCODE_MEDIA_PLAY:
             case KEYCODE_MEDIA_PLAY_PAUSE:
             case KEYCODE_DPAD_CENTER:
-            case KEYCODE_5:
                 if (loading) break;
                 if (player == null) load(index);
                 else if (playing && key != KEYCODE_MEDIA_PLAY) pause();
@@ -237,80 +238,38 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
         return true;
     }
 
-    public void tap(int x, int y) {
-        if (y < 30) volume(x > w / 2);
-        else if (Math.abs(y - (h - 92)) < 14) seek(Math.round(duration * ((x - 14f) / (w - 28))));
-        else key(x < w / 3 ? KEYCODE_DPAD_LEFT : x >= 2 * w / 3 ? KEYCODE_DPAD_RIGHT : KEYCODE_DPAD_CENTER);
-        ui.refresh();
-    }
-
-    private void triangle(Canvas c, float x, float y, int dir) {
-        Path path = new Path();
-        path.moveTo(x - dir * 6, y - 8);
-        path.lineTo(x + dir * 7, y);
-        path.lineTo(x - dir * 6, y + 8);
-        path.close();
-        paint.setColor(WHITE);
-        c.drawPath(path, paint);
-    }
-
-    private void artwork(Canvas c, int side) {
-        c.save();
-        c.translate((w - side) / 2f, (h - 104 - side) / 2f);
-        c.scale(side / 80f, side / 80f);
-        paint.setShader(new LinearGradient(0, 0, 80, 80, 0xff32c1eb, 0xff064583, Shader.TileMode.CLAMP));
-        c.drawRoundRect(0, 0, 80, 80, 6, 6, paint);
-        paint.setShader(null);
-        paint.setColor(0x4437f3ff);
-        c.drawCircle(30, 50, 26, paint);
-        paint.setColor(0xff0663a0);
-        c.drawCircle(30, 50, 18, paint);
-        box(c, 29, 21, 34, 55, WHITE);
-        box(c, 55, 14, 60, 48, WHITE);
-        c.drawOval(16, 49, 34, 62, paint);
-        c.drawOval(42, 42, 60, 55, paint);
-        c.skew(0, -.26f);
-        c.drawRect(29, 29, 60, 38, paint);
-        c.restore();
+    // A fixed ten-second step would skip over most of a ringtone.
+    private long seekStep() {
+        return Math.max(1, Math.min(10000, duration / 10));
     }
 
     void render(Canvas c) {
-        box(c, 0, 0, w, 25, ICE);
-        ui.text(c, (index + 1) + "/" + queue.size(), 8, 18, 14, true, INK);
-        ui.text(c, "Vol.", w - 117, 18, 13, false, BLUE);
+        ui.text(c, (index + 1) + "/" + queue.size(), 9, 21, 16, true, ink);
+        ui.text(c, "Vol.", w - 119, 21, 16, false, ink);
         int level = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
         int max = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         for (int i = 0; i < 10; i++) {
-            int x = w - 86 + i * 8;
-            box(c, x, 15 - i, x + 6, 19, i * max < level * 10 ? BLUE : LINE);
+            int x = w - 87 + i * 8;
+            box(c, x, 17 - i, x + 6, 21, i * max < level * 10 ? ink : line);
         }
-        if (h >= 181) artwork(c, Math.min(87, h - 153));
-        label(c, queue.get(index).title(), h - 111, 17, true, INK);
-        box(c, 13, h - 96, w - 13, h - 89, LINE);
-        float end = 14 + (w - 28) * (position / (float) Math.max(1, duration));
-        box(c, 14, h - 95, end, h - 90, BLUE);
-        box(c, end - 2, h - 99, end + 2, h - 86, INK);
-        ui.text(c, time(position), 12, h - 71, 13, false, INK);
-        String total = time(duration);
-        ui.text(c, total, w - 12 - ui.width(total, 13, false), h - 71, 13, false, INK);
-        String state = loading ? "Opening..." : player == null ? "Can't play" : finished ? "Stopped"
+
+        int y = h / 2;
+        String state = loading ? "Opening..." : player == null ? "Cannot play" : finished ? "Stopped"
                 : playing ? "Playing" : "Paused";
-        label(c, state, h - 71, 13, true, BLUE);
-        int y = h - 44;
-        for (int i = -1; i <= 1; i++) {
-            int x = w / 2 + i * 65;
-            paint.setColor(i == 0 ? 0xff087ec2 : BLUE);
-            c.drawRoundRect(x - 30, y - 16, x + 30, y + 16, 5, 5, paint);
-            if (i != 0) {
-                triangle(c, x - 5, y, i);
-                triangle(c, x + 5, y, i);
-            } else if (playing) {
-                box(c, x - 7, y - 8, x - 2, y + 8, WHITE);
-                box(c, x + 2, y - 8, x + 7, y + 8, WHITE);
-            } else triangle(c, x, y, 1);
-        }
-        label(c, repeat == 0 ? "4 / 6  Seek     Repeat off" : repeat == 1 ? "Repeat all" : "Repeat one",
-                h - 7, 13, false, BLUE);
+        status(c, state, y - 70);
+        label(c, queue.get(index).title(), y - 32, 20, true, ink);
+        elapsed(c, position, y + 15);
+
+        float progress = Math.min(1f, position / (float) Math.max(1, duration));
+        box(c, 12, y + 28, w - 12, y + 34, line);
+        box(c, 12, y + 28, 12 + Math.round((w - 24) * progress), y + 34, ink);
+        String total = time(duration);
+        ui.text(c, total, w - 12 - ui.width(total, 16, false), y + 55, 16, false, ink);
+        ui.text(c, repeat == 0 ? "Repeat off" : repeat == 1 ? "Repeat all" : "Repeat one",
+                12, y + 55, 16, false, ink);
+
+        label(c, "1/3 Track     2/8 Volume", h - 32, 16, false, ink);
+        label(c, "4/6 Seek", h - 11, 16, false, ink);
     }
 
     void backgrounded() { pause(); }

@@ -29,10 +29,26 @@ python -B tools/jme/prepare.py
 
 The script verifies the SHA-256 of each original EJ JAR in `build/0350/content/ej_gre/fs/predefjava/predefgames/`. It compiles the host with javac and D8, remaps MIDP, Nokia UI, Bluetooth, messaging and System constant-pool references, then checks class and member references against each suite, the host and Android. D8 produces a separate DEX for each game, preserving duplicate obfuscated names across games. D8 ignores old inner-class metadata entries without enclosing methods in City Bloxx and Snake III. Each directory under `app/src/main/assets/jme/` contains `metadata.properties` and `suite.jar`. Android builds use these prepared assets directly.
 
-## Controls and limits
+## Qin F22 controls
 
-- Tap the display or OK to select. The two bars beside Up correspond to the left and right softkeys. Use 123 and D-pad to switch layouts. C deletes a character in text fields.
-- Hardware directions, center or Enter, F1 or Menu, F2, digits, star and pound map to handset input. Android Back or Escape exits the activity.
-- Each game gets private record stores under `files/jme/<app>/rms/`. The shim reports an English Nokia 5000d-2 environment. It renders a 240 × 320 screen. High-level forms and font metrics are approximations. The numeric keypad does not emulate multi-tap alphabetic typing.
+The games use physical keys only. The original 240 × 320 framebuffer fills the largest centered 3:4 rectangle in the available screen area. Nearest-neighbor scaling keeps pixel edges sharp. Any unused space stays black.
+
+| Key | Action |
+| --- | --- |
+| D-pad | Move |
+| Center, Enter or numpad Enter | Select or fire |
+| Menu, F1 or left softkey | Left game command |
+| Short Back press, F2 or right softkey | Right game command |
+| Hold Back or press Escape | Exit the game |
+| Number row or numpad | Digits 0–9 |
+| Star or numpad multiply | `*` |
+| Pound | `#` |
+| Clear or Backspace | Delete a character in a text field |
+
+Back sends the right command on release. Holding it through Android's long-press timeout exits without sending the command. Losing focus or pausing cancels a pending Back press and releases held keys.
+
+## Compatibility and checks
+
+- Each game gets private record stores under `files/jme/<app>/rms/`. The shim reports an English Nokia 5000d-2 environment. High-level forms use the launcher’s Blue Impressions artwork and Nokia fonts. Layout and font metrics are approximate. The numeric keypad does not emulate multi-tap alphabetic typing.
 - The host blocks connections, SMS, external actions, vibration and light changes. Backgammon's original permission-denial path disables remote matches. Audio uses Android's available MediaPlayer codecs. None of these three archives references M3G.
-- To check a build on Android, start each game from the launcher, navigate past its splash screen, enter gameplay, pause and resume, then exit and reopen. Check both softkeys, saved progress, input repeat and audio. Runtime failures use the log tag `NokiaJme`.
+- To check a build on Android, start each game from the launcher and enter gameplay. Check both softkeys, number keys and repeat. Pause while holding a direction and confirm it clears on resume. Check audio and saved progress after exiting and reopening. Test short and held Back separately, then Escape. Runtime failures use the log tag `NokiaJme`.

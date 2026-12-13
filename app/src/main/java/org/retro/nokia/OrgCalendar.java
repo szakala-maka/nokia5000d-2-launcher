@@ -37,13 +37,10 @@ final class OrgCalendar extends OrgPanel {
 
     void render(Canvas c) {
         int bottom = h - 43;
-        box(c, 0, 0, w, 28, BLUE);
-        center(c, "<", 16, 14, 20, true, WHITE);
-        center(c, MONTH.format(selected), w / 2, 14, 17, true, WHITE);
-        center(c, ">", w - 16, 14, 20, true, WHITE);
-        box(c, 0, 28, w, TOP, ICE);
+        center(c, MONTH.format(selected), w / 2, 14, 20, true, ink);
         for (int i = 0; i < 7; i++)
-            center(c, DAYS[i], (i + .5f) * w / 7, 38, 13, true, i == 6 ? RED : INK);
+            center(c, DAYS[i], (i + .5f) * w / 7, 38, 15, true, i == 6 ? sunday : ink);
+        box(c, 2, TOP - 1, w - 2, TOP, line);
 
         LocalDate today = LocalDate.now();
         LocalDate first = firstCell();
@@ -53,17 +50,17 @@ final class OrgCalendar extends OrgPanel {
             int x = (i % 7) * w / 7, right = (i % 7 + 1) * w / 7;
             int y = TOP + (i / 7) * (bottom - TOP) / 6;
             int end = TOP + (i / 7 + 1) * (bottom - TOP) / 6;
-            int color = day.getMonth() != selected.getMonth() ? MUTED : i % 7 == 6 ? RED : INK;
-            box(c, x, y, right, end, LINE);
-            box(c, x, y, right - 1, end - 1, focus ? BLUE : day.equals(today) ? ICE : WHITE);
+            int color = day.getMonth() != selected.getMonth() ? muted : i % 7 == 6 ? sunday : ink;
+            if (focus) highlight(c, x, y, right, end);
             boolean event = ui.prefs().contains(keyFor(day));
             center(c, Integer.toString(day.getDayOfMonth()), (x + right) / 2, (y + end) / 2 - 1,
-                    15, focus || event || day.equals(today), focus ? WHITE : color);
-            if (event) box(c, x + 7, end - 4, right - 8, end - 2, focus ? WHITE : BLUE);
-            if (day.equals(today)) box(c, x, y, right - 1, y + 2, focus ? WHITE : BLUE);
+                    17, focus || event || day.equals(today), focus ? WHITE : color);
+            if (event) box(c, x + 9, end - 4, right - 9, end - 2, focus ? WHITE : ink);
+            if (day.equals(today)) box(c, x + 3, y + 1, right - 3, y + 3, focus ? WHITE : ink);
         }
 
-        center(c, DAY.format(selected), w / 2, bottom + 11, 15, true, INK);
+        box(c, 2, bottom, w - 2, bottom + 1, line);
+        center(c, DAY.format(selected), w / 2, bottom + 11, 17, true, ink);
         JSONArray entries = Organiser.read(ui.prefs(), keyFor(selected));
         JSONArray firstEvent = entries.optJSONArray(0);
         String caption = "No events";
@@ -74,7 +71,7 @@ final class OrgCalendar extends OrgPanel {
             if (caption.length() > 25) caption = caption.substring(0, 22) + "...";
             if (entries.length() > 1) caption = entries.length() + " events";
         }
-        center(c, caption, w / 2, bottom + 31, fit(caption, 14, w - 6, false), false, BLUE);
+        center(c, caption, w / 2, bottom + 31, fit(caption, 16, w - 6, false), false, muted);
     }
 
     private void select(LocalDate day) {
@@ -108,26 +105,10 @@ final class OrgCalendar extends OrgPanel {
             case KEYCODE_DPAD_DOWN -> select(selected.plusWeeks(1));
             case KEYCODE_STAR, KEYCODE_PAGE_UP -> select(selected.minusMonths(1));
             case KEYCODE_POUND, KEYCODE_PAGE_DOWN -> select(selected.plusMonths(1));
-            case KEYCODE_0 -> select(LocalDate.now());
+            case KEYCODE_0, KEYCODE_NUMPAD_0 -> select(LocalDate.now());
             case KEYCODE_SOFT_LEFT -> options();
             default -> { return false; }
         }
         return true;
-    }
-
-    public void tap(int x, int y) {
-        if (w == 0 || h <= TOP + 43) return;
-        if (y < 28) {
-            if (x < w / 4) key(KEYCODE_PAGE_UP);
-            else if (x >= w * 3 / 4) key(KEYCODE_PAGE_DOWN);
-            else select(LocalDate.now());
-        } else if (y >= h - 43) open.accept(selected);
-        else if (y >= TOP) {
-            int column = ((x + 1) * 7 - 1) / w;
-            int row = ((y - TOP + 1) * 6 - 1) / (h - 43 - TOP);
-            LocalDate day = firstCell().plusDays(row * 7 + column);
-            select(day);
-            if (day.equals(selected)) open.accept(day);
-        }
     }
 }

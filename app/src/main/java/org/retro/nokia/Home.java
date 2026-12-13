@@ -7,7 +7,6 @@ import android.graphics.*;
 import android.net.Uri;
 import android.os.*;
 import android.view.*;
-import android.widget.*;
 import java.util.*;
 import java.util.function.Consumer;
 import static android.view.KeyEvent.*;
@@ -38,7 +37,16 @@ public final class Home extends Activity implements Ui {
     private SharedPreferences prefs;
     private Consumer<Uri> picked;
     private Runnable granted;
-    private Dialog dialog;
+    int shortcut=-1;
+    private int rightKey=-1;
+    private boolean held;
+    private final Runnable holdRight=()->{
+        held=true;
+        Page p=page();
+        if (p!=null && p.panel instanceof HandsetText editor && editor.editing()) editor.clear();
+        else if (p!=null && p.panel instanceof CommsDial dial) dial.clear();
+        else home();
+    };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -71,10 +79,13 @@ public final class Home extends Activity implements Ui {
         if (intent.hasCategory(Intent.CATEGORY_HOME)) home();
     }
     @Override protected void onResume() { super.onResume(); screen.resume(); refresh(); }
-    @Override protected void onPause() { screen.pause(); super.onPause(); }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused && screen!=null) cancelRight();
+    }
+    @Override protected void onPause() { cancelRight(); screen.pause(); super.onPause(); }
     @Override protected void onDestroy() {
         while (!pages.isEmpty()) pages.pop().close();
-        if (dialog!=null) dialog.dismiss();
         menus.close();
         super.onDestroy();
     }
@@ -117,7 +128,8 @@ public final class Home extends Activity implements Ui {
         screen.invalidate();
     }
     public void home() {
-        if (dialog!=null) dialog.dismiss();
+        shortcut=-1;
+        screen.wake(); screen.finishOpening();
         while (!pages.isEmpty()) pages.pop().close();
         refresh();
     }
@@ -127,37 +139,22 @@ public final class Home extends Activity implements Ui {
         p.close();
         refresh();
     }
-    @Override public void onBackPressed() { key(KEYCODE_BACK); }
+    @Override public void onBackPressed() { key(KEYCODE_SOFT_RIGHT); }
     public void note(String text) { screen.note(text); }
+    public int ink() { return screen.ink(); }
     public void text(Canvas c,String s,float x,float y,int size,boolean bold,int color) {
         font.draw(c,s,x,y,size,bold,color);
     }
     public float width(String s,int size,boolean bold) { return font.width(s,size,bold); }
 
-    private void show(AlertDialog.Builder b) {
-        if (dialog!=null) dialog.dismiss();
-        AlertDialog d=b.create();
-        dialog=d;
-        d.setOnDismissListener(x->{ if (dialog==d) dialog=null; });
-        d.show();
-    }
     public void info(String title,String text) {
-        show(new AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK",null));
+        panel(new HandsetText(this,title,text,0,null,null));
     }
     public void confirm(String question,Runnable yes) {
-        show(new AlertDialog.Builder(this).setMessage(question)
-            .setPositiveButton("Yes",(d,i)->yes.run()).setNegativeButton("No",null));
+        panel(new HandsetText(this,"Confirm",question,0,null,yes));
     }
     public void edit(String title,String initial,int inputType,Consumer<String> done) {
-        EditText field=new EditText(this);
-        field.setInputType(inputType);
-        field.setText(initial);
-        field.setSelection(field.length());
-        show(new AlertDialog.Builder(this).setTitle(title).setView(field)
-            .setPositiveButton("OK",(d,i)->done.accept(field.getText().toString()))
-            .setNegativeButton("Back",null));
-        field.requestFocus();
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        panel(new HandsetText(this,title,initial,inputType,done,null));
     }
     public void launch(Intent i) {
         try { startActivity(i); }
@@ -193,19 +190,78 @@ public final class Home extends Activity implements Ui {
     }
     public void wallpaper(Uri uri) { screen.setWallpaper(uri); }
 
+    private void cancelRight() {
+        screen.removeCallbacks(holdRight);
+        rightKey=-1;
+    }
+    @Override public boolean onKeyUp(int code,KeyEvent e) {
+        if (code==rightKey) {
+            cancelRight();
+            if (!held && !e.isCanceled()) key(KEYCODE_SOFT_RIGHT);
+            return true;
+        }
+        return super.onKeyUp(code,e);
+    }
     @Override public boolean onKeyDown(int code,KeyEvent e) {
-        if (code==KEYCODE_MENU || code==KEYCODE_F1) code=KEYCODE_SOFT_LEFT;
-        if (code==KEYCODE_F2) code=KEYCODE_SOFT_RIGHT;
-        if (code==KEYCODE_ESCAPE) code=KEYCODE_BACK;
-        if (code==KEYCODE_ENTER || code==KEYCODE_NUMPAD_ENTER) code=KEYCODE_DPAD_CENTER;
-        if (e.getRepeatCount()>0 && (code==KEYCODE_DPAD_CENTER || code==KEYCODE_SOFT_LEFT)) return true;
-        return key(code) || super.onKeyDown(code,e);
+        if (code==KEYCODE_BACK || code==KEYCODE_F2 || code==KEYCODE_SOFT_RIGHT) {
+            if (e.getRepeatCount()==0 && rightKey<0) {
+                rightKey=code;
+                held=false;
+                screen.postDelayed(holdRight,ViewConfiguration.getLongPressTimeout());
+            } else if (code==rightKey && e.isLongPress() && !held) {
+                screen.removeCallbacks(holdRight);
+                holdRight.run();
+            }
+            return true;
+        }
+        int k=switch(code) {
+            case KEYCODE_MENU,KEYCODE_F1 -> KEYCODE_SOFT_LEFT;
+            case KEYCODE_ENTER,KEYCODE_NUMPAD_ENTER -> KEYCODE_DPAD_CENTER;
+            case KEYCODE_NUMPAD_MULTIPLY -> KEYCODE_STAR;
+            case KEYCODE_NUMPAD_ADD -> KEYCODE_PLUS;
+            case KEYCODE_NUMPAD_DOT -> KEYCODE_PERIOD;
+            case KEYCODE_NUMPAD_SUBTRACT -> KEYCODE_MINUS;
+            default -> code>=KEYCODE_NUMPAD_0 && code<=KEYCODE_NUMPAD_9?
+                KEYCODE_0+code-KEYCODE_NUMPAD_0:code;
+        };
+        if (e.isShiftPressed() && e.getUnicodeChar()=='#') k=KEYCODE_POUND;
+        if (e.isShiftPressed() && e.getUnicodeChar()=='*') k=KEYCODE_STAR;
+        if (code==KEYCODE_NUMPAD_MULTIPLY && page()!=null && page().panel instanceof OrgCalculator)
+            k=KEYCODE_NUMPAD_MULTIPLY;
+        if (k==KEYCODE_ENDCALL) { home(); return true; }
+        if (k==KEYCODE_ESCAPE) {
+            if (e.getRepeatCount()==0 && !screen.wake()) {
+                screen.finishOpening();
+                if (page()!=null) back();
+                else { shortcut=-1; screen.invalidate(); }
+            }
+            return true;
+        }
+        if (e.getRepeatCount()>0 && (k==KEYCODE_DPAD_CENTER || k==KEYCODE_SOFT_LEFT ||
+            k==KEYCODE_CALL || (k>=KEYCODE_0 && k<=KEYCODE_9) || k==KEYCODE_STAR || k==KEYCODE_POUND)) return true;
+        if (key(k)) return true;
+        Page page=page();
+        if (page!=null && page.panel instanceof HandsetText editor && e.isPrintingKey()
+                && !e.isAltPressed() && !e.isCtrlPressed() && editor.type(e.getUnicodeChar())) return true;
+        return super.onKeyDown(code,e);
     }
     boolean key(int k) {
         if (screen.wake()) return true;
         screen.finishOpening();
         Page p=page();
-        if (k==KEYCODE_SOFT_RIGHT && p!=null && p.title.equals("Profiles")) { home(); return true; }
+        if (p==null && shortcut>=0) {
+            int index=shortcut;
+            if (k==KEYCODE_DPAD_LEFT || k==KEYCODE_DPAD_RIGHT) {
+                shortcut=(index+(k==KEYCODE_DPAD_RIGHT?1:4))%5;
+                screen.invalidate();
+                return true;
+            }
+            shortcut=-1;
+            screen.invalidate();
+            if (k==KEYCODE_DPAD_CENTER) { menus.shortcut(index); return true; }
+            if (k==KEYCODE_SOFT_RIGHT || k==KEYCODE_DPAD_DOWN || k==KEYCODE_DPAD_UP || k==KEYCODE_SOFT_LEFT) return true;
+        }
+        if (k==KEYCODE_SOFT_RIGHT && p!=null && (p.main || p.title.equals("Profiles"))) { home(); return true; }
         if (k==KEYCODE_SOFT_RIGHT && (p==null || p.panel==null)) k=KEYCODE_BACK;
         int digit=k-KEYCODE_0;
         if (p==null) {
@@ -215,7 +271,10 @@ public final class Home extends Activity implements Ui {
                 case KEYCODE_SOFT_LEFT: menus.goTo(); break;
                 case KEYCODE_BACK: menus.comms.names(); break;
                 case KEYCODE_DPAD_UP: menus.apps(); break;
-                case KEYCODE_DPAD_DOWN: menus.comms.names(); break;
+                case KEYCODE_DPAD_DOWN:
+                    if (get("active","Off").equals("On")) shortcut=0;
+                    else menus.comms.names();
+                    break;
                 case KEYCODE_DPAD_LEFT: menus.comms.compose(); break;
                 case KEYCODE_DPAD_RIGHT: case KEYCODE_CAMERA: menus.media.camera(); break;
                 case KEYCODE_CALL: menus.comms.log(); break;

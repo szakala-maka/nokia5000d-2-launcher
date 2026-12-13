@@ -49,9 +49,22 @@ public final class JmeRuntime {
         finally{painting.set(false);}
         if(view!=display)repaint();
     }
+    // Accessed on the MIDP event queue. A press can itself change the display.
+    private final Map<Integer, Displayable> keyOwners = new HashMap<>();
     public void key(int key, int action) {
-        Displayable d=display; if(d==null||stopped)return;
-        try{d.dispatchKey(key,action); if(d==display && !(d instanceof Canvas))repaint();}catch(Throwable e){host.failure(e);}
+        if (stopped) return;
+        Displayable d = display;
+        if (action == 0) {
+            if (d == null) return;
+            keyOwners.put(key, d);
+        } else if (action == 1) {
+            d = keyOwners.remove(key);
+            if (d == null) return;
+        } else if (d == null || keyOwners.get(key) != d) return;
+        try {
+            d.dispatchKey(key, action);
+            if (action != 1 && d == display && !(d instanceof Canvas)) repaint();
+        } catch (Throwable e) { host.failure(e); }
     }
     public synchronized void close() {
         stopped=true;
