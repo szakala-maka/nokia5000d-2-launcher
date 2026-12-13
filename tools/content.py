@@ -168,6 +168,10 @@ def default_theme(data):
     check(data[:6] == bytes.fromhex("01 81 80 80 12 6a") and data[6] < 128, "WBXML header")
     table = data[7:7+data[6]]
     check(table.endswith(b".nth\0") and table.count(b"\0") == 1, "WBXML string table")
+    if table.startswith(b"C:\\predefgallery\\predefthemes\\"):
+        fields = re.findall(rb"\xa4\x12\x03([01])\x00\x11\x17\x83\x00\x01", data[7+len(table):])
+        check(fields == [b"0", b"1"], "03.50 WBXML theme fields")
+        return table[3:-1].decode().replace("\\", "/")
     values = re.findall(rb"\xa4\x12\x03([01])\x00\x11\x17\x03([^\0]*)\x00\x83\x00\x01",
                         data[7+len(table):])
     check([key for key, _ in values] == [b"0", b"1"], "WBXML theme fields")
@@ -228,7 +232,9 @@ def fields(data):
 def jar(path, files, folder):
     data = files[path]
     jad = fields(files[path[:-4] + ".jad"])
-    check(jad["MIDlet-Jar-URL"] == Path(path).name and int(jad["MIDlet-Jar-Size"]) == len(data),
+    # EJ Download! retains the short name in the JAD after regional packaging.
+    expected = "down.jar" if Path(path).name == "down_EIEJEKEQ.jar" else Path(path).name
+    check(jad["MIDlet-Jar-URL"] == expected and int(jad["MIDlet-Jar-Size"]) == len(data),
           f"Invalid JAD reference for {path}")
     with ZipFile(BytesIO(data)) as archive:
         check(archive.testzip() is None, f"JAR CRC error: {path}")

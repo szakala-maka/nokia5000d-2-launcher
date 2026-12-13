@@ -195,7 +195,8 @@ public final class Home extends Activity implements Ui {
 
     @Override public boolean onKeyDown(int code,KeyEvent e) {
         if (code==KEYCODE_MENU || code==KEYCODE_F1) code=KEYCODE_SOFT_LEFT;
-        if (code==KEYCODE_SOFT_RIGHT || code==KEYCODE_ESCAPE || code==KEYCODE_F2) code=KEYCODE_BACK;
+        if (code==KEYCODE_F2) code=KEYCODE_SOFT_RIGHT;
+        if (code==KEYCODE_ESCAPE) code=KEYCODE_BACK;
         if (code==KEYCODE_ENTER || code==KEYCODE_NUMPAD_ENTER) code=KEYCODE_DPAD_CENTER;
         if (e.getRepeatCount()>0 && (code==KEYCODE_DPAD_CENTER || code==KEYCODE_SOFT_LEFT)) return true;
         return key(code) || super.onKeyDown(code,e);
@@ -203,6 +204,7 @@ public final class Home extends Activity implements Ui {
     boolean key(int k) {
         if (screen.wake()) return true;
         Page p=page();
+        if (k==KEYCODE_SOFT_RIGHT && (p==null || p.panel==null)) k=KEYCODE_BACK;
         int digit=k-KEYCODE_0;
         if (p==null) {
             if (digit>=0 && digit<=9) menus.comms.dial(""+digit);
@@ -221,7 +223,7 @@ public final class Home extends Activity implements Ui {
             }
         } else if (p.panel!=null) {
             if (!p.panel.key(k)) {
-                if (k==KEYCODE_BACK) back(); else return false;
+                if (k==KEYCODE_BACK || k==KEYCODE_SOFT_RIGHT) back(); else return false;
             }
         } else if (k==KEYCODE_BACK) back();
         else if (k==KEYCODE_SOFT_LEFT) { if (p.options!=null) p.options.run(); }

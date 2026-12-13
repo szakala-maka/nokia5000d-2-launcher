@@ -157,13 +157,12 @@ final class Screen extends View {
             }
             String[] keys=page==null?new String[]{"Go to","Menu","Names"}:
                 page.panel!=null?page.panel.keys():new String[]{page.left,page.center,page.main?"Exit":"Back"};
+            boolean pale=page!=null && ink==BLACK;
+            if (page==null) image(c,"art/808.png",0,h-KEYS,240,KEYS);
             for (int i=0;i<3;i++) {
                 int x=i*80,y=h-KEYS;
-                p.setShader(new LinearGradient(0,y,0,h,0xc45c5c5c,0xf4090909,Shader.TileMode.CLAMP));
-                rect(c,x,y,x+80,h,WHITE); p.setShader(null);
-                rect(c,x,y,x+80,y+1,0x88ffffff);
-                if (i!=0) rect(c,x,y+3,x+1,h-2,0x66888888);
-                label(c,keys[i],x+40,h-6,17,true,WHITE,77,true);
+                image(c,"art/"+(817+i)+".png",x,y,80,KEYS);
+                label(c,keys[i],x+40,h-6,17,true,pale?BLACK:WHITE,77,true);
             }
             if (!message.isEmpty()) {
                 int y=h/2;
@@ -218,20 +217,31 @@ final class Screen extends View {
         }
     }
     private boolean labels() { return a.get("view","Grid with labels").equals("Grid with labels"); }
-    int columns(Page page) { return page.main && !a.get("view","Grid with labels").equals("List")?3:1; }
+    private boolean single(Page page) { return page.main && a.get("view","").equals("Single"); }
+    int columns(Page page) { return page.main && !single(page) && !a.get("view","Grid with labels").equals("List")?3:1; }
     private int rowSize(Page page) {
         int span=h-KEYS-TOP;
         if (columns(page)==3) return span/(labels()?3:4);
         return span/Math.max(1,span/48);
     }
     private void rows(Canvas c,Page page) {
+        if (single(page)) {
+            int y=(TOP+h-KEYS)/2;
+            Row row=page.rows.get(page.selected);
+            image(c,row.icon,35,y-101,170,170);
+            label(c,row.label,120,y+93,21,true,ink,220,true);
+            label(c,"<",16,y,21,true,ink,20,true);
+            label(c,">",224,y,21,true,ink,20,true);
+            label(c,Integer.toString(page.selected+1),222,40,16,false,ink,28,true);
+            return;
+        }
         int n=page.rows.size(),cols=columns(page),rh=rowSize(page),visible=(h-KEYS-TOP)/rh;
         int line=page.selected/cols,total=(n+cols-1)/cols;
         page.first=Math.max(0,Math.min(Math.max(0,total-visible),Math.min(line,Math.max(page.first,line-visible+1))));
         for (int i=page.first*cols;i<Math.min(n,(page.first+visible)*cols);i++) {
             Row row=page.rows.get(i);
             boolean selected=i==page.selected;
-            int y=TOP+(i/cols-page.first)*rh+rh/2, color=selected?WHITE:ink;
+            int y=TOP+(i/cols-page.first)*rh+rh/2, color=selected && (ink==WHITE || cols==3)?WHITE:ink;
             if (cols==3) {
                 int x=44+i%3*76;
                 int bh=labels()?80:62;
@@ -271,13 +281,14 @@ final class Screen extends View {
                 else for (int i=0;i<Math.min(5,1+(int)Math.abs(y-startY)/55);i++)
                     a.key(y<startY?KEYCODE_DPAD_DOWN:KEYCODE_DPAD_UP);
             } else a.key(x<startX?KEYCODE_DPAD_RIGHT:KEYCODE_BACK);
-        } else if (y>=h-KEYS) a.key(x<80?KEYCODE_SOFT_LEFT:x<160?KEYCODE_DPAD_CENTER:KEYCODE_BACK);
+        } else if (y>=h-KEYS) a.key(x<80?KEYCODE_SOFT_LEFT:x<160?KEYCODE_DPAD_CENTER:KEYCODE_SOFT_RIGHT);
         else if (page==null) {
             if (y<90) a.menus.org.alarm();
             else if (y>=h-107 && y<h-49 && a.get("active","Off").equals("On"))
                 a.menus.shortcut(Math.max(0,Math.min(4,((int)x-5)/46)));
             else a.menus.main();
         } else if (y<TOP) a.key(KEYCODE_BACK);
+        else if (single(page)) a.key(x<35?KEYCODE_DPAD_LEFT:x>=205?KEYCODE_DPAD_RIGHT:KEYCODE_DPAD_CENTER);
         else {
             int cols=columns(page), i=(page.first+((int)y-TOP)/rowSize(page))*cols+(int)x/(240/cols);
             if (i<page.rows.size()) { page.selected=i; a.key(KEYCODE_DPAD_CENTER); }

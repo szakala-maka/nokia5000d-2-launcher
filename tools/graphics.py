@@ -61,7 +61,12 @@ def bitmap(data,w,h):
     while len(raw)<expected:
         size=uint(data,i)
         block=data[i+4:i+4+size]
-        raw.extend(nrv(block))
+        decoded=nrv(block)
+        limit=min(uint(data,8),expected-len(raw))
+        # A few EJ blocks contain a single surplus byte. Each next tile
+        # starts at a fresh scanline, so padding cannot shift its pixels.
+        assert len(decoded) in (limit,limit+1), (len(decoded),limit,w,h)
+        raw.extend(decoded[:limit])
         i+=4+size
     assert len(raw)==expected
     if mode==b'ARGB':
@@ -73,14 +78,12 @@ def bitmap(data,w,h):
         pixels.extend(((v>>11)*255//31,green,(v&31)*255//31,255 if mode==b'565 ' or v&32 else 0))
     return Image.frombytes('RGBA',(w,h),bytes(pixels))
 
-def main():
-    ppm=unpack(next(Path('.').glob('RM*/*.ppm_el')).read_bytes())
-    folder=Path('build/graphics')
+def extract(ppm,folder):
     folder.mkdir(exist_ok=True,parents=True)
     records=[]
     start=ppm.index(b'NFIM')
     count=uint(ppm,ppm.index(b'ANIM')+28)
-    assert count==1296
+    assert count in (1296,1261)
     offsets=[start+uint(ppm,start-12*i+4) for i in range(count,0,-1)]
     offsets.append(ppm.index(b'TONEversion')-24)
     num=0
@@ -113,5 +116,4 @@ def main():
     print(num,'named images,',frames,'frames,',tones,'MIDI files')
 
 if __name__=='__main__':
-    main()
-
+    extract(unpack(next(Path('.').glob('RM*/*.ppm_el')).read_bytes()),Path('build/graphics'))

@@ -29,14 +29,21 @@ def main():
     adb('shell','am','force-stop','org.retro.nokia')
     adb('shell','am','start','-W','-n','org.retro.nokia/.Home')
     idle=shot('standby',2)
-    keys('DPAD_CENTER')
-    grid=shot('menu')
-    assert ImageChops.difference(idle,grid).getbbox()
+    keys('23')
+    grid=shot('menu',2)
+    def content(im):
+        w,h=im.size
+        return im.crop((0,h//6,w,h*9//10))
+    assert ImageChops.difference(content(idle),content(grid)).getbbox(), 'Menu did not open'
+    titles=set()
     for digit,title in enumerate(['messaging','contacts','log','settings','gallery','media','organiser','applications','web'],1):
         keys('KEYCODE_'+str(digit))
         menu=shot(title)
-        assert ImageChops.difference(grid,menu).getbbox()
+        w,h=menu.size
+        titles.add(menu.crop((w//8,round(w*25/240),7*w//8,round(w*45/240))).tobytes())
+        assert ImageChops.difference(content(grid),content(menu)).getbbox()
         keys('BACK')
+    assert len(titles)==9, 'Repeated submenu titles'
     keys('KEYCODE_7','KEYCODE_5','KEYCODE_2','PLUS','KEYCODE_3','EQUALS')
     shot('calculator')
     keys('BACK','BACK','BACK','DPAD_UP')

@@ -18,6 +18,8 @@ final class Menus {
     private static final String[] THEMES={"Green Impressions","Blue Impressions","Purple Impressions",
         "Electro equalizer","Tinted rhythm","White impressions","Equalizer","Lights","Neon Grid"};
     private static final int[] GRID={732,736,722,742,724,728,734,730,740};
+    private static final String[] SINGLE={"MESSAGING","PHONEBOOK","CALLS","SETTINGS","GALLERY",
+        "MEDIA","ORGANIZER","APPLICATIONS","SERVICE"};
 
     Menus(Home home) {
         a=home;
@@ -48,8 +50,11 @@ final class Menus {
         a.menu("Menu",()->{
             a.page().main=true;
             int i=0;
-            for (Map.Entry<String,Runnable> e:actions.entrySet())
-                a.icon(path(GRID[i++]),e.getKey(),"",e.getValue());
+            for (Map.Entry<String,Runnable> e:actions.entrySet()) {
+                String image=a.get("view","").equals("Single")?"single/"+SINGLE[i]+".png":path(GRID[i]);
+                a.icon(image,e.getKey(),"",e.getValue());
+                i++;
+            }
             a.soft("Options",this::options,"Select");
         });
         a.page().selected=4;
@@ -66,7 +71,7 @@ final class Menus {
             a.item("Default home app",()->system(Settings.ACTION_HOME_SETTINGS));
         });
     }
-    private void views() { choose("Main menu view","view","Grid with labels","Grid","List"); }
+    private void views() { choose("Main menu view","view","Grid with labels","Grid","List","Single"); }
     void goTo() {
         a.menu("Go to",()->{
             shortcuts.forEach(a::item);
@@ -98,10 +103,21 @@ final class Menus {
 
     private void applications() {
         a.menu("Applications",()->{
+            a.item("Games",this::games);
             a.item("Collection",this::collection);
             a.item("Android apps",this::apps);
             a.item("Downloads",()->system("android.intent.action.VIEW_DOWNLOADS"));
         });
+    }
+    private void games() {
+        a.menu("Games",()->{
+            game("Backgammon II","gammon");
+            game("City Bloxx","bloxx");
+            game("Snake III","snake");
+        });
+    }
+    private void game(String title,String id) {
+        midlet(title,()->a.launch(new Intent(a,org.retro.nokia.jme.JmeActivity.class).putExtra("app",id)));
     }
     private void collection() {
         a.menu("Collection",()->{
@@ -165,7 +181,7 @@ final class Menus {
             a.item("Security",()->system(Settings.ACTION_SECURITY_SETTINGS));
             a.item("Default home app",()->system(Settings.ACTION_HOME_SETTINGS));
             a.item("Android apps",this::apps);
-            a.item("Phone details",()->a.info("Nokia 5000d-2","V 05.45\n11-12-08\nRM-362\n\nNative Android launcher"));
+            a.item("Phone details",()->a.info("Nokia 5000d-2","V 03.50 EJ\n11-04-08\nRM-362\n\nNative Android launcher with additional V 05.45 themes and media"));
         });
     }
     private void connectivity() {

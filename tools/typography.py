@@ -43,8 +43,9 @@ def unpack_flash(raw):
                 f"Bad flash payload at {offset:#x}")
         ppm.extend(block)
         offset += size
-    require(ppm.startswith(b"PPM\0V 05.45\n11-12-08\nRM-362\n") and ppm[64:68] == b"EL\0\0",
-            "Expected RM-362 05.45 EL")
+    require((ppm.startswith(b"PPM\0V 05.45\n11-12-08\nRM-362\n") and ppm[64:68] == b"EL\0\0")
+            or (ppm.startswith(b"PPM\0V 03.50\n11-04-08\nRM-362\n") and ppm[64:68] == b"EJ\0\0"),
+            "Expected RM-362 05.45 EL or 03.50 EJ")
     return bytes(ppm)
 
 
@@ -75,7 +76,8 @@ def decode_common(common):
 
 
 def decode_english(en):
-    require(en[12:16] == b"\x98\0\0\0", "Unexpected EN00 encoding")
+    require(en[12:16] in (b"\x98\0\0\0", b"\xd8\0\0\0"), "Unexpected EN00 encoding")
+    stride = 2 if en[12] == 0xd8 else 1
     # Each dictionary slot is either a BMP literal or a pair of earlier
     # literals / higher-numbered expansions. The last slot gives the bounds.
     table = en[16:528]
@@ -103,21 +105,25 @@ def decode_english(en):
                 result.append(tokens[code])
         return "".join(result)
 
-    # Each length byte accounts for itself plus that many payload bytes.
+    # Lengths are one byte in EL and two bytes in EJ.
     # Their running total reaches the block size exactly at the table end.
     pos = 528
     remaining = len(en) - pos
+    lengths = []
     while remaining > 0:
-        remaining -= 1 + en[pos]
-        pos += 1
+        lengths.append(int.from_bytes(en[pos:pos+stride], "big"))
+        remaining -= stride + lengths[-1]
+        pos += stride
     require(remaining == 0, "EN00 encoded lengths do not match payload")
-    lengths = en[528:pos]
     strings = []
     for n in lengths:
         strings.append(expand(en[pos:pos + n]))
         pos += n
-    require(len(strings) == 7590 and strings[0] == "English\0", "Bad EN00 directory")
+    require(len(strings) == (7590 if stride==1 else 8111) and strings[0] == "English\0", "Bad EN00 directory")
     strings = strings[1:]
+    if stride == 2:
+        require("Grid with labels" in strings and "Menu" in strings, "Bad EJ menu text")
+        return strings
     require(strings[0] == "Default profile selected" and strings[3462] == "Grid with labels"
             and strings[6902] == "Menu" and strings[-1] == "Lets you modify the connection settings.",
             "Unexpected English string boundaries")
@@ -178,7 +184,8 @@ def main():
     strings = decode_english(text[b"EN00"])
     common = decode_common(text[b"COMM"])
     vfnt = dict(chunks(sections[b"VFNT"], 20))
-    fonts = {tag: vfnt[tag.encode()][64:] for tag in FACES}
+    offset = 40 if ppm[64:66] == b"EJ" else 64
+    fonts = {tag: vfnt[tag.encode()][offset:] for tag in FACES}
     metadata = {tag: inspect_font(data) for tag, data in fonts.items()}
     preview = specimen(fonts)
     ASSETS.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,28 @@
+"""Exercise the three bundled games from standby. Use a dedicated test emulator."""
+from smoke import adb, keys, shot
+from PIL import ImageChops
+import time
+
+def foreground():
+    return adb('shell','dumpsys window | grep mCurrentFocus').decode()
+
+for n,name in enumerate(['gammon','bloxx','snake'],1):
+    adb('shell','am force-stop org.retro.nokia; am start -W -n org.retro.nokia/.Home; sleep 2')
+    assert '.Home' in foreground()
+    keys('23','KEYCODE_8','KEYCODE_1','KEYCODE_'+str(n))
+    time.sleep(3)
+    focus=foreground()
+    print(name,focus,flush=True)
+    if 'JmeActivity' not in focus:
+        shot(name+'-error')
+        continue
+    before=shot(name+'-start',3)
+    keys('23')
+    after=shot(name+'-select',3)
+    keys('20','23')
+    shot(name+'-action',2)
+    assert 'JmeActivity' in foreground(),name
+    print(name,'frame changed',bool(ImageChops.difference(before,after).getbbox()))
+    keys('BACK')
+    time.sleep(2)
+    assert '.Home' in foreground(),name
