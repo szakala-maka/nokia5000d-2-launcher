@@ -13,7 +13,13 @@ An unofficial Android Home app based on Nokia 5000d-2 RM-362 V 03.50 EJ (11 Apri
   <img src="docs/screens/applications.png" width="23%" alt="Applications">
 </p>
 
-## Windows preview
+## Windows firmware emulator for RM-362
+
+The [Windows x64 firmware workbench](https://github.com/szakala-maka/nokia5000d-2-launcher/releases/download/v0.5.0-shell-preview/RM362-Firmware-Workbench-v0.5.0-x64.zip) runs Nokia ARM code from your extracted 03.50 EJ or 05.45 EL update. Extract the ZIP and open **Start RM362.cmd**. Select the MCU and choose **test** or **local** for a visible diagnostic boot. **Normal startup still shows a white LCD. Standby, menus and the keypad are unfinished.** Read the [setup instructions and limitations](docs/firmware.md).
+
+The Android launcher uses the [measured layout rectangles](docs/layout.md) for the frame, status indicators, softkeys, menu cells and several lists. The firmware routines returned the same dimensions for nine corresponding templates across both builds. Matching templates to screens and positioning text still involve interpretation. The four images above show the Android app.
+
+## Older Windows Android preview
 
 Get the [Windows preview ZIP](https://github.com/szakala-maka/nokia5000d-2-launcher/releases/download/v0.4.0-shell-preview/Nokia-5000d-2-Windows-Preview-v0.4.0.zip). Extract it and open **Start Nokia.cmd**. The kit includes a signed APK, a PowerShell setup script and a keyboard helper. It uses Google's Android Emulator with a dedicated 480 x 640 virtual device. This is how the launcher screenshots are tested. The kit cannot boot a Nokia firmware image.
 

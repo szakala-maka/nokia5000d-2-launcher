@@ -17,7 +17,9 @@ import org.retro.nokia.Home.Row;
 
 /** Render in the original 240 pixel coordinate system. */
 final class Screen extends View {
-    private static final int TOP=46, KEYS=26, WHITE=Color.WHITE, BLACK=Color.BLACK;
+    // RM-362 03.50, bank 0, template 0x75. Two pixels separate the list from each band.
+    private static final int TOP=46, KEYS=26, LIST_TOP=48, LIST_WIDTH=224, SCROLL_X=225;
+    private static final int WHITE=Color.WHITE, BLACK=Color.BLACK;
     private final Home a;
     private final Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final LruCache<String,Bitmap> images=new LruCache<>(64);
@@ -123,6 +125,9 @@ final class Screen extends View {
         if (b!=null) c.drawBitmap(b,null,new Rect(x,y,x+w,y+height),null);
     }
     private void label(Canvas c,String s,int x,int y,int size,boolean bold,int color,int max,boolean centered) {
+        label(c,s,x,y,size,bold,color,max,centered?Paint.Align.CENTER:Paint.Align.LEFT);
+    }
+    private void label(Canvas c,String s,int x,int y,int size,boolean bold,int color,int max,Paint.Align align) {
         if (s==null || s.isEmpty()) return;
         if (s.length()>100) s=s.substring(0,100);
         while (size>12 && a.width(s,size,bold)>max) size--;
@@ -130,7 +135,9 @@ final class Screen extends View {
             while (s.length()>1 && a.width(s+"...",size,bold)>max) s=s.substring(0,s.length()-1);
             s+="...";
         }
-        a.text(c,s,centered?Math.round(x-a.width(s,size,bold)/2):x,y,size,bold,color);
+        if (align==Paint.Align.CENTER) x=Math.round(x-a.width(s,size,bold)/2);
+        if (align==Paint.Align.RIGHT) x-=Math.round(a.width(s,size,bold));
+        a.text(c,s,x,y,size,bold,color);
     }
 
     @Override protected void onDraw(Canvas c) {
@@ -174,17 +181,19 @@ final class Screen extends View {
             for (int i=0;i<3;i++) {
                 int x=i*80,y=h-KEYS;
                 image(c,"art/"+(817+i)+".png",x,y,80,KEYS);
-                int size=i==1?19:17;
-                int at=i==0?3:i==1?120:237-Math.round(Math.min(77,a.width(keys[i],size,true)));
-                label(c,keys[i],at,h-5,size,true,pale?BLACK:WHITE,78,i==1);
+                // Zones 0x91, 0xaa and 0xbd have a two-pixel inset and a taller centre.
+                int at=x+(i==0?2:i==1?40:78);
+                Paint.Align align=i==0?Paint.Align.LEFT:i==1?Paint.Align.CENTER:Paint.Align.RIGHT;
+                label(c,keys[i],at,h-(i==1?6:5),i==1?19:17,true,pale?BLACK:WHITE,76,align);
             }
             if (openingPage!=null) {
                 rect(c,0,0,240,h,0x77000000);
-                int top=h-147;
+                // 0xa14 has a 236 x 114 panel with a 220 x 102 interior.
+                int top=h-144;
                 popup(c,top,114);
-                label(c,"Opening "+openingTitle,9,top+25,19,true,BLACK,221,false);
+                label(c,"Opening "+openingTitle,10,top+25,19,true,BLACK,220,false);
                 int frame=(int)(elapsed/26)%23;
-                image(c,"art/701"+(frame==0?"":"-"+frame)+".png",10,top+82,220,24);
+                image(c,"art/701"+(frame==0?"":"-"+frame)+".png",10,top+84,220,24);
                 postInvalidateDelayed(26);
             }
             if (!message.isEmpty()) {
@@ -209,23 +218,23 @@ final class Screen extends View {
     }
     private void status(Canvas c,boolean idle) {
         int color=idle?ink:WHITE;
-        // Antenna and battery occupy the first 60 pixels of the status line.
+        // Reconstructed symbols in the 10/24/24 x 22 slots of 0x6d and 0x70.
         p.setColor(color); p.setStrokeWidth(1.4f);
-        c.drawLine(6,4,6,19,p);
-        c.drawLine(1,4,11,4,p);
-        c.drawLine(1,4,6,12,p);
-        c.drawLine(11,4,6,12,p);
+        c.drawLine(7,4,7,19,p);
+        c.drawLine(3,4,11,4,p);
+        c.drawLine(3,4,7,12,p);
+        c.drawLine(11,4,7,12,p);
         for (int j=0;j<7;j++) if (j*4<level*7)
-            rect(c,10+j*3,16-j*2,12+j*3,19,color);
+            rect(c,15+j*3,16-j*2,17+j*3,19,color);
         p.setColor(color);
-        c.drawRoundRect(37,3,61,18,2,2,p);
-        rect(c,35,7,38,14,color);
-        rect(c,38,4,60,17,0xff293233);
-        int fill=Math.max(0,Math.min(21,Math.round(bat*0.21f)));
+        c.drawRoundRect(40,3,62,18,2,2,p);
+        rect(c,38,7,41,14,color);
+        rect(c,41,4,61,17,0xff293233);
+        int fill=Math.max(0,Math.min(19,Math.round(bat*0.19f)));
         p.setShader(new LinearGradient(0,5,0,16,bat>15?0xffabff36:0xffff9363,
                 bat>15?0xff47bb00:0xffdc1b0c,Shader.TileMode.CLAMP));
-        rect(c,60-fill,5,60,16,WHITE); p.setShader(null);
-        if (bluetooth) image(c,"art/522.png",61,0,21,21);
+        rect(c,61-fill,5,61,16,WHITE); p.setShader(null);
+        if (bluetooth) image(c,"art/522.png",63,0,21,21);
         if (idle) {
             String t=time();
             a.font.drawClock(c,t,237-a.font.clockWidth(t,21),20,21,ink);
@@ -274,66 +283,69 @@ final class Screen extends View {
     private boolean labels() { return a.get("view","Grid with labels").equals("Grid with labels"); }
     private boolean single(Page page) { return page.main && a.get("view","").equals("Single"); }
     int columns(Page page) { return page.main && !single(page) && !a.get("view","Grid with labels").equals("List")?3:1; }
-    private int rowSize(Page page) {
-        int span=h-KEYS-TOP;
-        if (columns(page)==3) return span/(labels()?3:4);
-        if (page.title.equals("Profiles")) return 33;
-        if (page.title.equals("Applications")) return 60;
-        return span/Math.max(1,span/48);
-    }
     private void rows(Canvas c,Page page) {
+        int span=h-KEYS-2-LIST_TOP;
         if (single(page)) {
-            int y=(TOP+h-KEYS)/2;
+            // 0x16f7 relative to the full-width 0x93 viewport.
+            int top=LIST_TOP+(span-244)/2;
             Row row=page.rows.get(page.selected);
-            image(c,row.icon,35,y-101,170,170);
-            label(c,row.label,120,y+93,21,true,ink,220,true);
-            label(c,"<",16,y,21,true,ink,20,true);
-            label(c,">",224,y,21,true,ink,20,true);
+            image(c,row.icon,35,top+10,170,170);
+            label(c,row.label,120,top+184+24,21,true,ink,200,true);
+            label(c,"<",16,top+102,21,true,ink,20,true);
+            label(c,">",224,top+102,21,true,ink,20,true);
             return;
         }
-        int n=page.rows.size(),cols=columns(page),rh=rowSize(page),visible=(h-KEYS-TOP)/rh;
+        int n=page.rows.size(),cols=columns(page);
+        boolean labelled=cols==3 && labels();
+        boolean profiles=page.title.equals("Profiles"), folders=page.title.equals("Applications");
+        int rh=cols==3?span/(labelled?3:4):profiles?34:folders || page.main?60:48;
+        int visible=span/rh;
         int line=page.selected/cols,total=(n+cols-1)/cols;
         page.first=Math.max(0,Math.min(Math.max(0,total-visible),Math.min(line,Math.max(page.first,line-visible+1))));
         for (int i=page.first*cols;i<Math.min(n,(page.first+visible)*cols);i++) {
             Row row=page.rows.get(i);
             boolean selected=i==page.selected;
-            int y=TOP+(i/cols-page.first)*rh+rh/2, color=selected && (ink!=BLACK || cols==3)?WHITE:ink;
+            int top=LIST_TOP+(i/cols-page.first)*rh;
+            int color=selected && (ink!=BLACK || cols==3)?WHITE:ink;
             if (cols==3) {
-                int x=38+i%3*76;
-                int bh=labels()?80:62;
-                if (selected) image(c,dir+"grid.png",x-37,y-bh/2,74,bh);
-                image(c,row.icon,x-37,y-bh/2,74,61);
-                if (labels()) label(c,row.label,x,y+35,15,false,color,73,true);
-            } else if (page.title.equals("Profiles")) {
-                if (selected) image(c,dir+"bar.png",1,y-16,225,33);
-                label(c,row.label,4,y+7,20,true,color,219,false);
-            } else if (page.title.equals("Applications")) {
-                if (selected) image(c,dir+"bar.png",1,y-30,225,60);
-                image(c,row.icon,8,y-22,43,43);
-                label(c,row.label,61,y-5,20,true,color,159,false);
-                right(c,row.detail,219,y+21,17,false,color);
-            } else {
-                if (selected) image(c,dir+"bar.png",6,y-24,224,48);
+                // 0x1281 / 0x13cf. Three 74-pixel cells leave two one-pixel gutters.
+                int x=i%3*75;
+                int y=top+(rh-(labelled?81:61))/2;
+                if (selected) image(c,dir+"grid.png",x,y,74,labelled?80:61);
+                image(c,row.icon,x,y,74,61);
+                if (labelled) label(c,row.label,x+37,y+63+13,15,false,color,74,true);
+                continue;
+            }
+            if (selected) image(c,dir+"bar.png",0,top,LIST_WIDTH,rh);
+            if (profiles) { // 0x130f
+                label(c,row.label,4,top+24,20,true,color,216,false);
+            } else if (folders) { // 0x17e3
+                image(c,row.icon,1,top+8,43,43);
+                label(c,row.label,48,top+22,20,true,color,172,false);
+                right(c,row.detail,220,top+51,17,false,color);
+            } else if (page.main) { // 0x127e, fit the available grid artwork into the 46 x 60 slot
+                image(c,row.icon,1,top+12,43,35);
+                label(c,row.label,50,top+36,18,false,color,170,false);
+            } else { // 0x1654 for icon and detail, with a single-line fallback
                 boolean icon=row.icon!=null && !row.icon.isEmpty();
-                int left=icon?55:13;
-                if (icon) {
-                    if (page.main) image(c,row.icon,7,y-17,43,35);
-                    else image(c,row.icon,9,y-21,42,42);
-                }
-                label(c,row.label,left,y+(row.detail.isEmpty()?6:-2),18,false,color,222-left,false);
-                if (!row.detail.isEmpty()) label(c,row.detail,left,y+16,14,false,color,222-left,false);
+                int left=icon?47:7;
+                if (icon) image(c,row.icon,2,top+2,43,43);
+                label(c,row.label,left,top+(row.detail.isEmpty()?30:20),18,false,color,LIST_WIDTH-left,false);
+                if (!row.detail.isEmpty()) label(c,row.detail,left,top+43,14,false,color,LIST_WIDTH-left,false);
             }
         }
         if (total>1) {
-            int span=h-KEYS-TOP-3;
-            int thumb=Math.max(12,span/total), y=TOP+1+(span-thumb)*line/(total-1);
-            int shade=ink==BLACK?0x89000000:0xaaffffff;
-            rect(c,233,TOP,235,h-KEYS-2,shade);
-            if (ink==BLACK) rect(c,232,y,236,y+thumb,BLACK);
+            int thumb=Math.max(12,span/total), y=LIST_TOP+(span-thumb)*line/(total-1);
+            if (ink==BLACK) {
+                rect(c,233,LIST_TOP,235,LIST_TOP+span,0x89000000);
+                rect(c,232,y,236,y+thumb,BLACK);
+            }
             else {
-                image(c,"art/24.png",225,y,15,3);
-                image(c,"art/22.png",225,y+3,15,thumb-6);
-                image(c,"art/23.png",225,y+thumb-3,15,3);
+                image(c,"art/25.png",SCROLL_X,LIST_TOP,15,span-2);
+                image(c,"art/26.png",SCROLL_X,LIST_TOP+span-2,15,2);
+                image(c,"art/24.png",SCROLL_X,y,15,3);
+                image(c,"art/22.png",SCROLL_X,y+3,15,thumb-6);
+                image(c,"art/23.png",SCROLL_X,y+thumb-3,15,3);
             }
         }
     }
