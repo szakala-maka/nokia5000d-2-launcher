@@ -39,16 +39,17 @@ final class HandsetText implements Ui.Panel {
     private boolean text() { return (input&TYPE_MASK_CLASS)==TYPE_CLASS_TEXT; }
     private boolean phone() { return (input&TYPE_MASK_CLASS)==TYPE_CLASS_PHONE; }
     boolean editing() { return done!=null; }
-    public String title() { return title; }
+    private boolean address() { return editing() && title.equals("Enter address"); }
+    public String title() { return address()?"":title; }
     private boolean timer() { return editing() && title.equals("Countdown timer"); }
     private boolean notes() { return editing() && title.equals("Notes"); }
-    private int limit() { return timer()?12:notes()?3000:Integer.MAX_VALUE; }
-    public String counter() { return timer() || notes()?Integer.toString(Math.max(0,limit()-buffer.length())):""; }
-    public String inputMode() { return timer() || notes()?MODES[mode]:""; }
+    private int limit() { return timer()?12:notes()?3000:address()?512:Integer.MAX_VALUE; }
+    public String counter() { return timer() || notes() || address()?Integer.toString(Math.max(0,limit()-buffer.length())):""; }
+    public String inputMode() { return timer() || notes() || address()?MODES[mode]:""; }
     public String[] keys() {
         if (yes!=null) return new String[]{"","Yes","No"};
         if (!editing()) return new String[]{"","OK","Back"};
-        String center=timer()?"Start":notes()?(buffer.length()==0?"":"Save"):"OK";
+        String center=timer()?"Start":notes()?(buffer.length()==0?"":"Save"):address() && buffer.length()==0?"":"OK";
         return new String[]{"Options",center,buffer.length()==0?"Back":"Clear"};
     }
     private void redraw() { a.screen.invalidate(); }
@@ -179,7 +180,7 @@ final class HandsetText implements Ui.Panel {
         close();
         switch (k) {
             case KEYCODE_SOFT_LEFT -> options();
-            case KEYCODE_DPAD_CENTER -> { if (!notes() || buffer.length()>0) { a.back(); done.accept(buffer.toString()); } }
+            case KEYCODE_DPAD_CENTER -> { if (!(address() || notes()) || buffer.length()>0) { a.back(); done.accept(buffer.toString()); } }
             case KEYCODE_SOFT_RIGHT,KEYCODE_DEL -> {
                 if (buffer.length()==0 && k==KEYCODE_SOFT_RIGHT) a.back();
                 else if (cursor>0) {
@@ -223,7 +224,12 @@ final class HandsetText implements Ui.Panel {
     public void draw(Canvas c,int w,int h) {
         wrap();
         int y=22, ink=a.screen.ink(), current=line();
-        if (timer()) {
+        if (address()) {
+            a.screen.popup(c,h-136,134);
+            ink=0xff000000;
+            a.lcd(c,"Enter address:",MenuType.ROW,10,h-104,220,ink,Paint.Align.LEFT);
+            y=h-78;
+        } else if (timer()) {
             a.art(c,"themes/"+a.get("theme","Blue Impressions")+"/popup.png",0,h-136,w,134);
             ink=0xff000000;
             a.lcd(c,"Note for timer:",MenuType.ROW,10,h-104,220,ink,Paint.Align.LEFT);

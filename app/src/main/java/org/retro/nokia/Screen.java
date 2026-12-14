@@ -319,11 +319,15 @@ final class Screen extends View {
             if (openingPage!=null) {
                 rect(c,0,0,240,h,0x77000000);
                 // 0xa14 has a 236 x 114 panel with a 220 x 102 interior.
-                int top=h-144;
-                popup(c,top,114);
-                label(c,"Opening "+openingTitle,10,top+25,19,true,BLACK,220,false);
+                boolean suite=openingPage.title.equals("Collection");
+                int top=h-(suite?157:144);
+                popup(c,top,suite?129:114);
+                if (suite) {
+                    type.draw(c,"Opening",MenuType.ROW,10,top+28,220,BLACK,Paint.Align.LEFT);
+                    type.draw(c,openingTitle,MenuType.ROW,10,top+56,220,BLACK,Paint.Align.LEFT);
+                } else label(c,"Opening "+openingTitle,10,top+25,19,true,BLACK,220,false);
                 int frame=(int)(elapsed/26)%23;
-                image(c,"art/701"+(frame==0?"":"-"+frame)+".png",10,top+84,220,24);
+                image(c,"art/701"+(frame==0?"":"-"+frame)+".png",10,top+(suite?98:84),220,24);
                 postInvalidateDelayed(26);
             }
             if (!message.isEmpty()) {
@@ -423,6 +427,7 @@ final class Screen extends View {
         };
         boolean large=switch(page.title) {
             case "Display settings","Date and time","Change format","Date","Time","Font size","Settings","Web","Messaging","Contacts","All calls","Media","Organiser","Go to","Organise" -> true;
+            case "Display","General","Security","Configuration sett." -> true;
             default -> page.main;
         };
         int rh=cols==3?span/(labelled?3:4):profiles?34:folders || large || page.main?60:48;
@@ -456,7 +461,8 @@ final class Screen extends View {
             if (selected && page.moving) rect(c,0,top,LIST_WIDTH,top+rh,0x80ffffff);
             else if (selected) image(c,dir+"bar.png",0,top,LIST_WIDTH,rh);
             if (profiles) { // 0x130f
-                boolean icon=page.markable || (page.title.equals("New note") && row.icon!=null);
+                boolean icon=page.markable || ((page.title.equals("New note") || page.title.equals("Bookmarks") ||
+                        page.title.startsWith("Folder: ")) && row.icon!=null);
                 if (icon) image(c,row.icon,2,top+5,24,24);
                 type.draw(c,row.label,MenuType.ROW,icon?29:2,top+23,icon?193:220,color,Paint.Align.LEFT);
             } else if (folders) { // 0x17e3

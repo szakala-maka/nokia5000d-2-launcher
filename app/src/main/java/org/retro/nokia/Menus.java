@@ -4,7 +4,6 @@ import android.content.*;
 import android.content.pm.*;
 import android.net.Uri;
 import android.provider.Settings;
-import android.text.InputType;
 import java.io.IOException;
 import java.util.*;
 
@@ -62,7 +61,7 @@ final class Menus {
         shortcuts.put("Web",this::web);
     }
 
-    void close() { org.close(); media.close(); comms.close(); }
+    void close() { org.close(); media.close(); comms.close(); profiles.close(); }
     void main() {
         a.menu("Menu",()->{
             a.page().main=true;
@@ -116,7 +115,7 @@ final class Menus {
     void apps() { appList(""); }
     private void appList(String search) {
         PackageManager pm=a.getPackageManager();
-        a.menu("Android apps",()->{
+        a.menu("Android Apps",()->{
             List<ResolveInfo> apps=new ArrayList<>(pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER),0));
             apps.sort(new ResolveInfo.DisplayNameComparator(pm));
@@ -138,8 +137,9 @@ final class Menus {
         a.menu("Applications",()->{
             a.icon(path(250),"Games","685 kB",()->openFolder("Games",this::games));
             a.icon(path(250),"Collection","677 kB",()->openFolder("Collection",this::collection));
+            a.icon(path(250),"Android Apps","",()->openFolder("Android Apps",this::apps));
             a.soft("Options",()->a.menu("Options",()->{
-                a.item("Android apps",this::apps);
+                a.item("Android Apps",this::apps);
                 a.item("Downloads",()->system("android.intent.action.VIEW_DOWNLOADS"));
             }),"Open");
         });
@@ -158,8 +158,27 @@ final class Menus {
         });
     }
     private void game(String title,String id,String size) {
-        a.icon("icons/"+title+".png",title,size,()->a.launch(new Intent(a,org.retro.nokia.jme.JmeActivity.class).putExtra("app",id)
-                .putExtra("tones",profiles.applicationTones())));
+        a.icon("icons/"+title+".png",title,size,()->play(id));
+    }
+    private void play(String id) {
+        a.launch(new Intent(a,org.retro.nokia.jme.JmeActivity.class).putExtra("app",id)
+                .putExtra("tones",profiles.applicationTones()));
+    }
+    private void openSuite(String name) {
+        Home.Page parent=a.page();
+        switch(name) {
+            case "Backgammon II" -> play("gammon");
+            case "City Bloxx" -> play("bloxx");
+            case "Snake III" -> play("snake");
+            case "Calculator" -> org.calculator();
+            case "Converter" -> new Converter(a).open();
+            case "Opera Mini" -> new OperaMini(a,this::browse).open();
+            case "Download!" -> new DownloadApp(a,()->system("android.intent.action.VIEW_DOWNLOADS"),
+                    ()->a.launch(new Intent(Intent.ACTION_VIEW,Uri.parse("market://apps"))),this::openSuite).open();
+            default -> a.note("Application not available");
+        }
+        if (parent!=null && parent.title.equals("Collection") && a.page()!=parent)
+            a.screen.opening(parent,name);
     }
     private void suiteOptions() {
         a.icon(path(268),"Nokia.com","",()->browse("www.nokia.com"));
@@ -172,48 +191,22 @@ final class Menus {
     private void collection() {
         a.menu("Collection",()->{
             suiteOptions();
-            a.icon("icons/Converter.png","Converter","87.0 kB",()->new Converter(a).open());
-            a.icon("icons/Download!.png","Download!","387 kB",()->a.launch(new Intent(Intent.ACTION_VIEW,Uri.parse("market://apps"))));
-            a.icon("icons/Opera Mini.png","Opera Mini","203 kB",this::web);
+            for (String name:new String[]{"Converter","Download!","Opera Mini"}) {
+                String size=switch(name) {
+                    case "Converter" -> "87.0 kB";
+                    case "Download!" -> "387 kB";
+                    default -> "203 kB";
+                };
+                a.icon("icons/"+name+".png",name,size,()->openSuite(name));
+            }
         });
     }
-    private void web() {
-        a.menu("Web",()->{
-            a.icon(path(314),"Nokia.com","",()->browse("www.nokia.com"));
-            a.item("Home",()->browse(a.get("url","www.nokia.com")));
-            a.icon(path(311),"Bookmarks","",this::bookmarks);
-            a.item("Go to address",()->a.edit("Go to address","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI,this::browse));
-            a.item("Settings",()->a.edit("Home page",a.get("url","www.nokia.com"),1,u->a.save("url",u.trim())));
-        });
-    }
-    private void bookmarks() {
-        a.menu("Bookmarks",()->{
-            Set<String> saved=a.prefs().getStringSet("bookmarks",Collections.emptySet());
-            for (String url:new TreeSet<>(saved)) a.item(url,()->browse(url));
-            a.item("Add bookmark",()->a.edit("Address","",1,s->{
-                Set<String> copy=new HashSet<>(saved);
-                if (!s.trim().isEmpty()) copy.add(s.trim());
-                a.prefs().edit().putStringSet("bookmarks",copy).apply(); a.refresh();
-            }));
-            if (!saved.isEmpty()) a.soft("Delete",()->{
-                int i=a.page().selected;
-                if (i>=saved.size()) return;
-                String url=a.page().rows.get(i).label;
-                a.confirm("Delete bookmark?",()->{
-                    Set<String> copy=new HashSet<>(saved); copy.remove(url);
-                    a.prefs().edit().putStringSet("bookmarks",copy).apply(); a.refresh();
-                });
-            },"Open");
-        });
-    }
+    private void web() { new WebMenu(a,this::browse).open(); }
+
     private void browse(String s) {
-        String url=s.trim();
-        if (!url.contains("://")) url="https://"+url;
-        Uri uri=Uri.parse(url);
-        if (!("http".equals(uri.getScheme())||"https".equals(uri.getScheme())) || uri.getHost()==null || uri.getHost().isEmpty()) {
-            a.note("Invalid address"); return;
-        }
-        a.launch(new Intent(Intent.ACTION_VIEW,uri));
+        String url=WebAddress.normalize(s);
+        if (url==null) { a.note("Invalid address"); return; }
+        a.launch(new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
     }
 
     private void system(String action) { a.launch(new Intent(action)); }
@@ -263,7 +256,7 @@ final class Menus {
             a.item("Net monitor",a.get("netMonitor","Off"),()->choose("Net monitor","netMonitor","Off","On"));
             a.item("Android settings",()->system(Settings.ACTION_SETTINGS));
             a.item("Default home app",()->system(Settings.ACTION_HOME_SETTINGS));
-            a.item("Android apps",this::apps);
+            a.item("Android Apps",this::apps);
             a.item("Phone details",()->a.info("Nokia 5000d-2","V 03.50 EJ\n11-04-08\nRM-362\n\nNative Android launcher with additional V 05.45 themes and media"));
         });
     }
@@ -335,7 +328,7 @@ final class Menus {
             case "Voice recorder","Recordings" -> 337; case "Collection","Games" -> 340;
             case "Graphics","Wallpaper" -> 341; case "Images" -> 342; case "Music files" -> 344;
             case "Video clips" -> 345; case "Screen saver" -> 409; case "Bluetooth" -> 411;
-            case "Gallery" -> 413; case "Android apps" -> 414; case "General" -> 420;
+            case "Gallery" -> 413; case "Android Apps" -> 414; case "General" -> 420;
             case "Silent" -> 421; case "Meeting" -> 422; case "Outdoor" -> 423;
             case "Active standby" -> 429; case "All calls" -> 432; case "Drafts" -> 437;
             case "Video" -> 468; case "My files","Downloads" -> 250; default -> 0;

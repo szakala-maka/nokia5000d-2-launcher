@@ -4,6 +4,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.media.AudioManager;
+import android.media.AudioAttributes;
+import android.media.SoundPool;
 import android.provider.Settings;
 import android.text.InputType;
 import java.time.ZonedDateTime;
@@ -25,12 +27,21 @@ final class Profiles {
     private final Home a;
     private final Media media;
     private final MenuEditor editor;
+    private final SoundPool pool;
+    private final int keyTone, endTone;
 
     Profiles(Home a,Media media,MenuEditor editor) {
         this.a=a;
         this.media=media;
         this.editor=editor;
+        pool=new SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
+                new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
+        keyTone=pool.load(a,R.raw.keypad,1);
+        endTone=pool.load(a,R.raw.list_end,1);
     }
+
+    void close() { pool.release(); }
 
     private static String key(int slot,int row) { return "profiles."+slot+"."+row; }
     private static String initial(int slot,int row) {
@@ -66,11 +77,16 @@ final class Profiles {
     void keySound(boolean end) {
         int slot=current();
         int level=Integer.parseInt(value(slot,7));
-        if (end ? !value(slot,8).equals("On") : level==0) return;
+        play(level,end && value(slot,8).equals("On"));
+    }
+
+    private void play(int level,boolean end) {
+        if (!end && level==0) return;
         AudioManager audio=a.getSystemService(AudioManager.class);
         if (audio==null || audio.getRingerMode()!=AudioManager.RINGER_MODE_NORMAL ||
-                Settings.System.getInt(a.getContentResolver(),Settings.System.SOUND_EFFECTS_ENABLED,0)==0) return;
-        audio.playSoundEffect(end?AudioManager.FX_KEYPRESS_RETURN:AudioManager.FX_KEY_CLICK,end?.6f:level*.15f);
+                audio.getMode()!=AudioManager.MODE_NORMAL) return;
+        float volume=end?.42f:level==1?.16f:level==2?.36f:.68f;
+        pool.play(end?endTone:keyTone,volume,volume,1,0,1f);
     }
 
     void open() {
@@ -233,6 +249,7 @@ final class Profiles {
             if (volume(row)) {
                 int min=row==2?1:0,max=row==2?5:3;
                 fields[row]=Integer.toString(Math.max(min,Math.min(max,Integer.parseInt(fields[row])+delta)));
+                if (row==7) play(Integer.parseInt(fields[row]),false);
             } else {
                 String[] options=choices();
                 int at=Arrays.asList(options).indexOf(fields[row]);
