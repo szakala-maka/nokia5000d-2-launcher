@@ -4,6 +4,9 @@ import android.content.ComponentName;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.media.AudioDeviceCallback;
 import android.os.*;
 import android.telephony.*;
 import android.util.LruCache;
@@ -34,6 +37,21 @@ final class Screen extends View {
     private String openingTitle;
     private long openingTime;
     private boolean bluetooth;
+    private boolean headset;
+    private final AudioDeviceCallback accessories=new AudioDeviceCallback() {
+        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] devices) { checkHeadset(); }
+        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] devices) { checkHeadset(); }
+    };
+    private void checkHeadset() {
+        AudioManager audio=a.getSystemService(AudioManager.class);
+        headset=false;
+        if (audio!=null) for (AudioDeviceInfo d:audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            if (d.getType()==AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    d.getType()==AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    d.getType()==AudioDeviceInfo.TYPE_USB_HEADSET) { headset=true; break; }
+        }
+        invalidate();
+    }
     void opening(Page parent,String title) {
         openingPage=parent; openingTitle=title; openingTime=SystemClock.uptimeMillis(); invalidate();
     }
@@ -65,11 +83,21 @@ final class Screen extends View {
         setLayerType(LAYER_TYPE_SOFTWARE,null);
         type=new MenuType(home);
         setFocusableInTouchMode(true);
+        setDefaultFocusHighlightEnabled(false);
         setBackgroundColor(BLACK);
         setContentDescription("Nokia 5000");
     }
-    void resume() { running=true; removeCallbacks(tick); tick.run(); }
-    void pause() { running=false; removeCallbacks(tick); }
+    void resume() {
+        AudioManager audio=a.getSystemService(AudioManager.class);
+        if (audio!=null) audio.registerAudioDeviceCallback(accessories,null);
+        checkHeadset();
+        running=true; removeCallbacks(tick); tick.run();
+    }
+    void pause() {
+        AudioManager audio=a.getSystemService(AudioManager.class);
+        if (audio!=null) audio.unregisterAudioDeviceCallback(accessories);
+        running=false; removeCallbacks(tick);
+    }
     void note(String s) { message=s; invalidate(); removeCallbacks(clear); postDelayed(clear,1900); }
     boolean wake() {
         if (saver==null) return false;
@@ -156,7 +184,11 @@ final class Screen extends View {
         c.save(); c.translate(ox,oy); c.scale(scale,scale); c.clipRect(0,0,240,h);
         String theme=a.get("theme","Blue Impressions");
         dir="themes/"+theme+"/";
-        ink=theme.startsWith("Green")||theme.startsWith("Purple")?BLACK:0xffcecfcf;
+        ink=switch(theme) {
+            case "Green Impressions","Purple Impressions" -> BLACK;
+            case "Electro equalizer","Tinted rhythm","White impressions" -> WHITE;
+            default -> 0xffcecfce;
+        };
         Page page=a.page();
         Page overlay=null;
         if (page!=null && page.overlay) {
@@ -209,7 +241,6 @@ final class Screen extends View {
                         page.title.equals("Menu")?"Exit":page.right};
             if (page!=null && page.markable)
                 keys[1]=page.rows.get(page.selected).icon.equals("art/227.png")?"Unmark":"Mark";
-            boolean pale=page!=null && ink==BLACK;
             if (page==null) image(c,"art/808.png",0,h-KEYS,240,KEYS);
             for (int i=0;i<3;i++) {
                 int x=i*80,y=h-KEYS;
@@ -217,7 +248,8 @@ final class Screen extends View {
                 // Zones 0x91, 0xaa and 0xbd have a two-pixel inset and a taller centre.
                 int at=x+(i==0?2:i==1?40:78);
                 Paint.Align align=i==0?Paint.Align.LEFT:i==1?Paint.Align.CENTER:Paint.Align.RIGHT;
-                type.draw(c,keys[i],i==1?MenuType.CENTRE:MenuType.TITLE,at,h-(i==1?4:3),76,pale?BLACK:ink,align);
+                int keyColor=page==null && ink==BLACK?WHITE:ink;
+                type.draw(c,keys[i],i==1?MenuType.CENTRE:MenuType.TITLE,at,h-(i==1?4:3),76,keyColor,align);
             }
             if (openingPage!=null) {
                 rect(c,0,0,240,h,0x77000000);
@@ -252,28 +284,20 @@ final class Screen extends View {
         a.text(c,title,x-Math.round(a.width(title,size,bold)),y,size,bold,color);
     }
     private void status(Canvas c,boolean idle) {
-        int color=idle?ink:WHITE;
-        // Reconstructed symbols in the 10/24/24 x 22 slots of 0x6d and 0x70.
-        p.setColor(color); p.setStrokeWidth(1.4f);
-        c.drawLine(7,4,7,19,p);
-        c.drawLine(3,4,11,4,p);
-        c.drawLine(3,4,7,12,p);
-        c.drawLine(11,4,7,12,p);
-        for (int j=0;j<7;j++) if (j*4<level*7)
-            rect(c,15+j*3,16-j*2,17+j*3,19,color);
-        p.setColor(color);
-        c.drawRoundRect(40,3,62,18,2,2,p);
-        rect(c,38,7,41,14,color);
-        rect(c,41,4,61,17,0xff293233);
-        int fill=Math.max(0,Math.min(19,Math.round(bat*0.19f)));
-        p.setShader(new LinearGradient(0,5,0,16,bat>15?0xffabff36:0xffff9363,
-                bat>15?0xff47bb00:0xffdc1b0c,Shader.TileMode.CLAMP));
-        rect(c,61-fill,5,61,16,WHITE); p.setShader(null);
-        if (bluetooth) image(c,"art/522.png",63,0,21,21);
+        // Legacy PPM graphics. The four five-pixel bars fit between the
+        // measured antenna and battery origins with a two-pixel inset.
+        image(c,"art/antenna.png",2,0,10,22);
+        for (int j=0;j<Math.min(level,4);j++)
+            image(c,"art/bar"+(j+1)+".png",14+j*5,0,5,22);
+        int charge=bat<=0?1:Math.min(4,(bat+24)/25);
+        image(c,"art/battery"+charge+".png",38,0,24,22);
+        if (idle && headset) image(c,"art/headset.png",64,0,27,22);
+        if (bluetooth) image(c,"art/518.png",idle && headset?92:64,0,22,22);
         if (idle) {
             String t=time();
-            type.draw(c,t,MenuType.CLOCK,240,27,64,ink,Paint.Align.RIGHT);
-        } else type.draw(c,time(),MenuType.TIME,240,17,64,ink,Paint.Align.RIGHT);
+            type.draw(c,t,MenuType.CLOCK,240,33,64,ink==BLACK?0xff848284:ink,Paint.Align.RIGHT);
+        } else type.draw(c,time(),MenuType.TIME,240,17,64,
+                dir.endsWith("/Lights/") || dir.endsWith("/Neon Grid/")?WHITE:ink,Paint.Align.RIGHT);
     }
     private void standby(Canvas c) {
         String path=a.get("wall",dir+"wall.png");
@@ -301,7 +325,7 @@ final class Screen extends View {
         if (wall!=null) image(c,"art/807.png",0,0,240,30);
         status(c,true);
         String carrier=a.get("operator",operator==null||operator.isEmpty()?"No service":operator);
-        label(c,carrier,3,39,17,false,ink,229,false);
+        type.draw(c,carrier,MenuType.DETAIL,2,41,190,ink,Paint.Align.LEFT);
         if (a.get("date","Off").equals("On")) {
             String date=LocalDate.now().format(DateTimeFormatter.ofPattern("EEE dd.MM.yyyy",Locale.UK));
             label(c,date,3,60,16,false,ink,215,false);
@@ -340,6 +364,7 @@ final class Screen extends View {
             boolean selected=i==page.selected;
             int top=LIST_TOP+(i/cols-page.first)*rh;
             int color=selected && (ink!=BLACK || cols==3)?WHITE:ink;
+            if (!selected && cols==1 && dir.endsWith("/White impressions/")) color=0xfff1f0f0;
             if (row.action==null) color=ink==BLACK?0x6f000000:0xff666666;
             if (selected && page.moving) color=BLACK;
             if (cols==3) {

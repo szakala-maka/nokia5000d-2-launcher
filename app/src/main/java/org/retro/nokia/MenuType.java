@@ -6,7 +6,7 @@ import java.io.*;
 /** Hinted glyphs at LCD resolution. Dynamic strings use the same baseline. */
 final class MenuType {
     static final int GRID=0, TITLE=1, CENTRE=2, ROW=3, DETAIL=4, TIME=5, CLOCK=6;
-    private static final int[] SIZES={16,20,24,24,20,16,19};
+    private static final int[] SIZES={16,20,24,24,20,16,26};
     private final Home home;
     private final Bitmap glyphs;
     private final int[][] advances=new int[7][95];

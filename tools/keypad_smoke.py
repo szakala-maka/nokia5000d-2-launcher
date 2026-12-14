@@ -4,9 +4,9 @@ from PIL import ImageChops
 
 def body(image):
     w,h=image.size
-    # Standby clock digits extend down to the 27th LCD row. Ignore the
+    # Standby clock digits extend down to the 33rd LCD row. Ignore the
     # live indicators when comparing screens across a minute boundary.
-    return image.crop((0,round(w*28/240),w,h))
+    return image.crop((0,round(w*33/240),w,h))
 
 def same(a,b):
     return not ImageChops.difference(body(a),body(b)).getbbox()
