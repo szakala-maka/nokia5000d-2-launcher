@@ -14,6 +14,7 @@ final class DisplaySettings {
     private final Home a;
     private static final String[] DATES={"DD MM YYYY","MM DD YYYY","YYYY MM DD"};
     private static final String[] SEPARATORS={"-",".","/"," "};
+    private static final String DATE_DEFAULT="On";
 
     DisplaySettings(Home home) { a=home; }
 
@@ -67,10 +68,17 @@ final class DisplaySettings {
         });
     }
 
-    static String date(Home a) {
-        String pattern=a.get("display.order",DATES[0]).replace("DD","dd").replace("YYYY","uuuu")
-                .replace(" ",a.get("display.separator","-"));
-        return LocalDate.now().format(DateTimeFormatter.ofPattern(pattern,Locale.UK));
+    static boolean showDate(Home a) {
+        return a.get("date",DATE_DEFAULT).equals("On");
+    }
+
+    static String formatDate(LocalDate day,String order,String separator,boolean standby) {
+        String pattern=order.replace("DD","dd").replace("YYYY","uuuu").replace(" ",separator);
+        return day.format(DateTimeFormatter.ofPattern(standby?"EEE "+pattern:pattern,Locale.UK));
+    }
+
+    static String date(Home a,boolean standby) {
+        return formatDate(LocalDate.now(),a.get("display.order",DATES[0]),a.get("display.separator","-"),standby);
     }
 
     static String time(Home a) {
@@ -79,11 +87,11 @@ final class DisplaySettings {
 
     void dateTime() {
         a.menu("Date and time",()->{
-            row("Date & time settings",date(a)+", "+time(a),()->system(Settings.ACTION_DATE_SETTINGS));
+            row("Date & time settings",date(a,false)+", "+time(a),()->system(Settings.ACTION_DATE_SETTINGS));
             row("Date and time format","",()->a.menu("Change format",()->{
-                row("Date",date(a),()->a.menu("Date",()->{
-                    row("Date on standby scr.",a.get("date","Off").equals("On")?"Shown":"Hidden",
-                            ()->choose("Date on standby scr.","date","Off","On","Off"));
+                row("Date",date(a,false),()->a.menu("Date",()->{
+                    row("Date on standby scr.",showDate(a)?"Shown":"Hidden",
+                            ()->choose("Date on standby scr.","date",DATE_DEFAULT,"On","Off"));
                     row("Date format",a.get("display.order",DATES[0]),()->choose("Date format","display.order",DATES[0],DATES));
                     row("Date separator",a.get("display.separator","-"),
                             ()->choose("Date separator","display.separator","-",SEPARATORS));

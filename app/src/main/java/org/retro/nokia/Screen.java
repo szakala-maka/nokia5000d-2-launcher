@@ -396,11 +396,13 @@ final class Screen extends View {
         ink=DisplaySettings.Palette.ink(a,ink);
         String carrier=a.get("operator",operator==null||operator.isEmpty()?"No service":operator);
         type.draw(c,carrier,MenuType.DETAIL,2,41,190,ink,Paint.Align.LEFT);
-        if (a.get("date","Off").equals("On")) {
-            type.draw(c,DisplaySettings.date(a),MenuType.DETAIL,2,61,215,ink,Paint.Align.LEFT);
+        boolean dated=DisplaySettings.showDate(a);
+        if (dated) {
+            type.draw(c,DisplaySettings.date(a,true),MenuType.DETAIL,2,65,215,
+                    DisplaySettings.Palette.ink(a,ink==BLACK?BLACK:WHITE),Paint.Align.LEFT);
         }
         String profile=a.menus.profiles.standby();
-        if (!profile.isEmpty()) type.draw(c,profile,MenuType.DETAIL,2,80,180,ink,Paint.Align.LEFT);
+        if (!profile.isEmpty()) type.draw(c,profile,MenuType.DETAIL,2,dated?85:65,180,ink,Paint.Align.LEFT);
         if (a.get("display.nav","Off").equals("On")) {
             image(c,"art/414.png",107,87,26,26);
             image(c,"art/295.png",78,114,26,26);

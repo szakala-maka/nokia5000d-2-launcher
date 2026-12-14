@@ -80,9 +80,9 @@ The [03.50 captures](firmware.md#captures-from-cold-boot) show the original grid
 The menu font sheet is built by running `python tools/menu_fonts.py` after `tools/earlier.py`. It rasterizes monochrome ASCII from the original fonts at logical display resolution. The inferred sizes use CNDS 16 for grid text, STSB 20 for titles and outer softkeys, STSB 24 for the centre key and RGLR 24 for large list entries. The app lays out live strings and falls back to native Android type for other characters.
 
 
-## Keypad comparisons in 0.7.1
+## Keypad comparisons in 0.7.1 and 0.11.1
 
-Each pair shows the **booted 03.50 EJ LCD on the left** and **Android on the right**. The emulator ran Blue Impressions with no SIM. The Android test device used its own clock and telephony state. Android screenshots were reduced from 480 by 640 to LCD size using nearest-neighbour sampling. The [status graphics and colour checks](graphics.md#legacy-status-graphics) cover the default Blue Impressions theme. Signal bars and a carrier name appear on Android, while the firmware reports no SIM and a simulated headset. Text spacing, background quantisation and some icons still differ.
+Each pair shows the **booted 03.50 EJ LCD on the left** and **Android on the right**. The standby pair uses Android 0.11.1 and a firmware capture after the operator and date appeared. The remaining pairs use 0.7.1. The emulator ran Blue Impressions with no SIM. The Android test device used its own clock and telephony state. Android screenshots were reduced from 480 by 640 to LCD size using nearest-neighbour sampling. The [status graphics and colour checks](graphics.md#legacy-status-graphics) cover the default Blue Impressions theme. Signal bars and a carrier name appear on Android, while the firmware reports no SIM and a simulated headset. Text spacing, background quantisation and some icons still differ.
 
 | Menu | Original and Android |
 |---|---|

@@ -37,7 +37,7 @@ Use **4 → 4 → 2** for the 49-colour palette. Arrows move, Centre applies and
 
 The screen saver runs only while standby is visible and the device is awake. Image plays the theme animation where available. Slide set cycles four bundled pictures. Analogue and digital clocks are native interpretations. Time-out is measured in seconds. A key dismisses the preview. Android handles sleep, notification and external screen saver settings where supported. The Video clip entry opens Android screen saver settings. Operator logo remains unavailable.
 
-The date format, separator, time format and standby visibility live under **4 → 5 → 2**. The launcher retains the earlier preview's hidden standby date by default. Android owns the clock, time zone and automatic time settings.
+The date format, separator, time format and standby visibility live under **4 → 5 → 2**. Starting with 0.11.1 the weekday and date appear below the operator by default. The Date comparison above uses that build. An explicitly saved Off setting survives an upgrade. Android owns the clock, time zone and automatic time settings.
 
 ## Checks
 
