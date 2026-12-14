@@ -279,7 +279,9 @@ final class Media {
         return songs;
     }
 
-    private List<Entry> toneFiles() {
+    void previewTone(Entry tone) { open(java.util.Collections.singletonList(tone),0); }
+
+    List<Entry> toneFiles() {
         List<Entry> files = bundled("tones", AUDIO);
         files.removeIf(Entry::bundledSong);
         return files;

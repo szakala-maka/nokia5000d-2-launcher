@@ -160,6 +160,7 @@ public final class Home extends Activity implements Ui {
         shortcut=-1;
         screen.wake(); screen.finishOpening();
         while (!pages.isEmpty()) pages.pop().close();
+        screen.armSaver();
         refresh();
     }
     public void back() {
@@ -167,6 +168,7 @@ public final class Home extends Activity implements Ui {
         cancelDigit();
         Page p=pages.pop();
         p.close();
+        screen.armSaver();
         refresh();
     }
     @Override public void onBackPressed() { key(KEYCODE_SOFT_RIGHT); }
@@ -279,6 +281,12 @@ public final class Home extends Activity implements Ui {
         if (screen.wake()) return true;
         screen.finishOpening();
         Page p=page();
+        boolean wrap=p!=null && p.panel==null && !p.rows.isEmpty() &&
+                ((k==KEYCODE_DPAD_UP && p.selected==0) ||
+                 (k==KEYCODE_DPAD_DOWN && p.selected==p.rows.size()-1));
+        if (k==KEYCODE_DPAD_CENTER || k==KEYCODE_SOFT_LEFT || k==KEYCODE_SOFT_RIGHT ||
+                (k>=KEYCODE_DPAD_UP && k<=KEYCODE_DPAD_RIGHT) ||
+                (k>=KEYCODE_0 && k<=KEYCODE_POUND)) menus.profiles.keySound(wrap);
         if (pendingDigit!=null) {
             if (k!=KEYCODE_SOFT_RIGHT && k!=KEYCODE_DPAD_CENTER) {
                 pendingDigit.run();

@@ -13,8 +13,6 @@ import android.util.LruCache;
 import android.view.*;
 import java.io.*;
 import java.time.*;
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
 import org.retro.nokia.Home.Page;
 import org.retro.nokia.Home.Row;
 
@@ -32,6 +30,16 @@ final class Screen extends View {
     private String dir,operator="",message="";
     private boolean running;
     private Movie saver;
+    private String saverType;
+    private final Runnable idleSaver=()->{
+        if (running && saverType==null && idle()) preview();
+    };
+    private boolean idle() { return a.page()==null && a.shortcut<0; }
+    void armSaver() {
+        removeCallbacks(idleSaver);
+        if (running && idle() && !a.get("display.saver","Off").equals("Off"))
+            postDelayed(idleSaver,1000L*Integer.parseInt(a.get("display.delay","30")));
+    }
     private long started;
     private Page openingPage;
     private String openingTitle;
@@ -91,25 +99,62 @@ final class Screen extends View {
         AudioManager audio=a.getSystemService(AudioManager.class);
         if (audio!=null) audio.registerAudioDeviceCallback(accessories,null);
         checkHeadset();
-        running=true; removeCallbacks(tick); tick.run();
+        running=true; removeCallbacks(tick); tick.run(); armSaver();
     }
     void pause() {
         AudioManager audio=a.getSystemService(AudioManager.class);
         if (audio!=null) audio.unregisterAudioDeviceCallback(accessories);
-        running=false; removeCallbacks(tick);
+        running=false; removeCallbacks(tick); removeCallbacks(idleSaver); wake();
     }
     void note(String s) { message=s; invalidate(); removeCallbacks(clear); postDelayed(clear,1900); }
     boolean wake() {
-        if (saver==null) return false;
-        saver=null; invalidate(); return true;
+        armSaver();
+        if (saverType==null) return false;
+        saverType=null; saver=null; invalidate(); return true;
     }
     void preview() {
-        try (InputStream stream=a.getAssets().open(dir+"screen.gif")) {
-            saver=Movie.decodeStream(stream);
-            started=SystemClock.uptimeMillis();
-            if (saver==null) note("No screen saver");
-            invalidate();
-        } catch (IOException e) { note("No screen saver"); }
+        saverType=a.get("display.saver","Image");
+        started=SystemClock.uptimeMillis();
+        if (saverType.equals("Image")) {
+            try (InputStream stream=a.getAssets().open("themes/"+a.get("theme","Blue Impressions")+"/screen.gif")) {
+                saver=Movie.decodeStream(stream);
+            } catch (IOException missing) { saver=null; }
+        }
+        invalidate();
+    }
+    private void drawSaver(Canvas c) {
+        long elapsed=SystemClock.uptimeMillis()-started;
+        c.drawColor(BLACK);
+        if (saver!=null) {
+            saver.setTime((int)(elapsed%Math.max(1,saver.duration())));
+            c.scale(240f/saver.width(),(float)h/saver.height());
+            saver.draw(c,0,0);
+        } else if (saverType.equals("Image")) image(c,dir+"wall.png",0,0,240,h);
+        else if (saverType.equals("Slide set")) {
+            String[] pictures={"Dots","Freeze","Groove","Petal"};
+            image(c,"pictures/"+pictures[(int)(elapsed/5000%4)]+".jpg",0,(h-320)/2,240,320);
+        } else if (saverType.equals("Analogue clock")) {
+            LocalTime now=LocalTime.now();
+            c.save(); c.translate(120,h/2f);
+            Paint hand=new Paint(Paint.ANTI_ALIAS_FLAG);
+            hand.setColor(WHITE);
+            for (int i=0;i<60;i++) {
+                hand.setStrokeWidth(i%5==0?4:1);
+                c.drawLine(0,-95,0,i%5==0?-83:-90,hand); c.rotate(6);
+            }
+            float[] angles={now.getHour()*30+now.getMinute()*.5f,now.getMinute()*6,now.getSecond()*6};
+            for (int i=0;i<3;i++) {
+                hand.setStrokeWidth(6-2*i);
+                if (i==2) hand.setColor(0xff6ecdf0);
+                c.save(); c.rotate(angles[i]); c.drawLine(0,6,0,i==0?-48:-78,hand); c.restore();
+            }
+            c.restore();
+        } else {
+            c.save(); c.translate(120,h/2f); c.scale(3,3);
+            type.draw(c,DisplaySettings.time(a),MenuType.CLOCK,0,11,76,WHITE,Paint.Align.CENTER);
+            c.restore();
+        }
+        if (running) postInvalidateDelayed(saver!=null?60:1000);
     }
 
     private Bitmap load(String file) {
@@ -200,11 +245,8 @@ final class Screen extends View {
         long elapsed=SystemClock.uptimeMillis()-openingTime;
         if (elapsed>=560 || page==null || !page.title.equals(openingTitle)) openingPage=null;
         if (openingPage!=null) page=openingPage;
-        if (saver!=null) {
-            saver.setTime((int)((SystemClock.uptimeMillis()-started)%Math.max(1,saver.duration())));
-            c.scale(240f/saver.width(),(float)h/saver.height());
-            saver.draw(c,0,0);
-            if (running) postInvalidateDelayed(60);
+        if (saverType!=null) {
+            drawSaver(c);
         } else {
             boolean full=page!=null && page.panel!=null && page.panel.fullScreen();
             if (full) {
@@ -300,9 +342,6 @@ final class Screen extends View {
     void popup(Canvas c,int y,int height) {
         image(c,popupPath(),2,y,236,height);
     }
-    private String time() {
-        return LocalTime.now().format(DateTimeFormatter.ofPattern(a.get("clock","24 h").equals("12 h")?"hh:mm":"HH:mm",Locale.US));
-    }
     private void right(Canvas c,String title,int x,int y,int size,boolean bold,int color) {
         a.text(c,title,x-Math.round(a.width(title,size,bold)),y,size,bold,color);
     }
@@ -318,9 +357,10 @@ final class Screen extends View {
         if (bluetooth) image(c,"art/518.png",!idle && a.page()!=null && a.page().panel!=null
                 && !a.page().panel.inputMode().isEmpty()?126:idle && headset?92:64,0,22,22);
         if (idle) {
-            String t=time();
-            type.draw(c,t,MenuType.CLOCK,240,33,64,ink==BLACK?0xff848284:ink,Paint.Align.RIGHT);
-        } else type.draw(c,time(),MenuType.TIME,240,17,64,
+            if (a.get("display.clock","Shown").equals("Hidden")) return;
+            String t=DisplaySettings.time(a);
+            type.draw(c,t,MenuType.CLOCK,240,33,64,DisplaySettings.Palette.ink(a,ink==BLACK?0xff848284:ink),Paint.Align.RIGHT);
+        } else type.draw(c,DisplaySettings.time(a),MenuType.TIME,240,17,64,
                 dir.endsWith("/Lights/") || dir.endsWith("/Neon Grid/")?WHITE:ink,Paint.Align.RIGHT);
     }
     private void standby(Canvas c) {
@@ -348,14 +388,20 @@ final class Screen extends View {
         if (path.equals("@wall") || path.startsWith("pictures/")) {rect(c,0,0,240,76,0x65000000);ink=WHITE;}
         if (wall!=null) image(c,"art/807.png",0,0,240,30);
         status(c,true);
+        ink=DisplaySettings.Palette.ink(a,ink);
         String carrier=a.get("operator",operator==null||operator.isEmpty()?"No service":operator);
         type.draw(c,carrier,MenuType.DETAIL,2,41,190,ink,Paint.Align.LEFT);
         if (a.get("date","Off").equals("On")) {
-            String date=LocalDate.now().format(DateTimeFormatter.ofPattern("EEE dd.MM.yyyy",Locale.UK));
-            label(c,date,3,60,16,false,ink,215,false);
+            type.draw(c,DisplaySettings.date(a),MenuType.DETAIL,2,61,215,ink,Paint.Align.LEFT);
         }
-        String profile=a.get("profile","General");
-        if (!profile.equals("General")) label(c,profile,3,80,16,true,ink,160,false);
+        String profile=a.menus.profiles.standby();
+        if (!profile.isEmpty()) type.draw(c,profile,MenuType.DETAIL,2,80,180,ink,Paint.Align.LEFT);
+        if (a.get("display.nav","Off").equals("On")) {
+            image(c,"art/414.png",107,87,26,26);
+            image(c,"art/295.png",78,114,26,26);
+            image(c,"art/292.png",136,114,26,26);
+            image(c,"art/317.png",107,141,26,26);
+        }
         if (a.get("active","Off").equals("On")) {
             int y=h-107;
             rect(c,4,y,236,y+58,0xbfffffff);
@@ -376,7 +422,7 @@ final class Screen extends View {
             default -> false;
         };
         boolean large=switch(page.title) {
-            case "Settings","Web","Messaging","Contacts","All calls","Media","Organiser","Go to","Organise" -> true;
+            case "Display settings","Date and time","Change format","Date","Time","Font size","Settings","Web","Messaging","Contacts","All calls","Media","Organiser","Go to","Organise" -> true;
             default -> page.main;
         };
         int rh=cols==3?span/(labelled?3:4):profiles?34:folders || large || page.main?60:48;
@@ -425,7 +471,9 @@ final class Screen extends View {
                 image(c,row.icon,1,top+8,43,43);
                 if (row.action==null) c.restore();
                 int left=row.icon==null?2:48;
-                type.draw(c,row.label,MenuType.ROW,left,top+25,222-left,color,Paint.Align.LEFT);
+                String size=a.get("display.font."+page.title,"Normal font");
+                if ("Normal font".equals(size)) type.draw(c,row.label,MenuType.ROW,left,top+25,222-left,color,Paint.Align.LEFT);
+                else label(c,row.label,left,top+25,size.equals("Large font")?28:18,true,color,222-left,false);
                 if (row.icon==null || page.title.equals("Organiser") || page.title.equals("Messaging"))
                     type.draw(c,row.detail,MenuType.DETAIL,222,top+48,172,color,Paint.Align.RIGHT);
                 else type.draw(c,row.detail,MenuType.DETAIL,50,top+48,172,color,Paint.Align.LEFT);

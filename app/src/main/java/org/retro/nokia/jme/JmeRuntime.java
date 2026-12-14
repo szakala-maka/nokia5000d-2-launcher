@@ -16,6 +16,7 @@ public final class JmeRuntime {
     public volatile ClassLoader loader;
     public volatile Displayable display;
     public volatile boolean stopped;
+    public boolean tones=true;
     public final java.util.List<Closeable> handles = new ArrayList<>();
     public JmeRuntime(String app, File directory, Host host) {
         this.app=app; this.directory=directory; this.host=host; directory.mkdirs(); current=this;

@@ -112,7 +112,7 @@ final class MenuEditor {
         };
     }
 
-    private void saveQuestion(Runnable save) {
+    void saveQuestion(Runnable save) {
         a.menu("Confirm",()->{
             Home.Page page=a.page();
             page.overlay=true;

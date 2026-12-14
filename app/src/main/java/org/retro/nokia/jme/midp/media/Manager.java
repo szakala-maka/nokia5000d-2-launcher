@@ -17,7 +17,7 @@ public final class Manager {
             }
             synchronized(runtime){
                 if(runtime.stopped)throw new IOException("Suite stopped");
-                Audio audio=new Audio(temp,mime);runtime.handles.add(audio);return audio;
+                Audio audio=new Audio(temp,mime,runtime.tones);runtime.handles.add(audio);return audio;
             }
         }finally{temp.delete();}
     }
@@ -27,7 +27,9 @@ public final class Manager {
         final CopyOnWriteArrayList<PlayerListener> listeners=new CopyOnWriteArrayList<>();
         int state=100,volume=100,loops=1,remaining;
         boolean muted;
-        Audio(File file,String mime)throws IOException{
+        final boolean tones;
+        Audio(File file,String mime,boolean tones)throws IOException{
+            this.tones=tones;
             this.mime=mime;
             try(FileInputStream in=new FileInputStream(file)){media.setDataSource(in.getFD());}
             catch(IOException|RuntimeException e){media.release();throw e;}
@@ -48,13 +50,13 @@ public final class Manager {
         public long setMediaTime(long time){if(state>=300)media.seekTo((int)(time/1000));return getMediaTime();}
         public void setLoopCount(int count){loops=count;}
         public int setLevel(int value){
-            volume=Math.min(100,Math.max(0,value));float v=muted?0:volume/100f;media.setVolume(v,v);return volume;
+            volume=Math.min(100,Math.max(0,value));float v=muted || !tones?0:volume/100f;media.setVolume(v,v);return volume;
         }
         public void setMute(boolean value){muted=value;setLevel(volume);}
         public void realize(){if(state==100)state=200;}
         public void prefetch()throws MediaException{
             if(state>=300)return;
-            try{media.prepare();state=300;}
+            try{media.prepare();setLevel(volume);state=300;}
             catch(Exception e){close();throw new MediaException(e.toString());}
         }
         public void start()throws MediaException{

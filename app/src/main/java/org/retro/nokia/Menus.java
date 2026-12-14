@@ -12,6 +12,7 @@ final class Menus {
     final Comms comms;
     final Media media;
     final Organiser org;
+    final Profiles profiles;
     private final Home a;
     private final LinkedHashMap<String,Runnable> shortcuts=new LinkedHashMap<>();
     private final LinkedHashMap<String,Runnable> actions=new LinkedHashMap<>();
@@ -25,6 +26,7 @@ final class Menus {
         a=home;
         comms=new Comms(a); media=new Media(a,()->a.page().selected,this::themes); org=new Organiser(a);
         editor=new MenuEditor(a);
+        profiles=new Profiles(a,media,editor);
         actions.put("Messaging",comms::messaging);
         actions.put("Contacts",comms::contacts);
         actions.put("Log",comms::log);
@@ -156,7 +158,8 @@ final class Menus {
         });
     }
     private void game(String title,String id,String size) {
-        a.icon("icons/"+title+".png",title,size,()->a.launch(new Intent(a,org.retro.nokia.jme.JmeActivity.class).putExtra("app",id)));
+        a.icon("icons/"+title+".png",title,size,()->a.launch(new Intent(a,org.retro.nokia.jme.JmeActivity.class).putExtra("app",id)
+                .putExtra("tones",profiles.applicationTones())));
     }
     private void suiteOptions() {
         a.icon(path(268),"Nokia.com","",()->browse("www.nokia.com"));
@@ -217,10 +220,13 @@ final class Menus {
     private void settings() {
         a.menu("Settings",()->{
             a.item("Profiles",this::profiles);
-            a.item("Themes",a.get("theme",THEMES[0])+".nth",this::themes);
-            a.item("Tones",()->system(Settings.ACTION_SOUND_SETTINGS));
+            a.item("Themes",a.get("theme",THEMES[0])+".nth",()->a.compact("Themes",()->{
+                a.item("Select theme",this::themes);
+                a.item("Theme downloads",()->system("android.intent.action.VIEW_DOWNLOADS"));
+            }));
+            a.item("Tones",profiles::tones);
             a.item("Display",this::display);
-            a.item("Date and time",()->system(Settings.ACTION_DATE_SETTINGS));
+            a.item("Date and time",()->new DisplaySettings(a).dateTime());
             a.item("My shortcuts",()->editor.mark(shortcuts.keySet()));
             a.icon(path(616),"Sync and backup","",()->a.menu("Sync and backup",()->{
                 a.item("Synchronise all",()->system(Settings.ACTION_SYNC_SETTINGS));
@@ -239,6 +245,7 @@ final class Menus {
         SharedPreferences.Editor change=a.prefs().edit();
         for (String key:new String[]{"mainOrder","goOrder","goSelected","theme","profile","view","netMonitor",
                 "active","date","clock","operator","wall","url"}) change.remove(key);
+        for (String key:a.prefs().getAll().keySet()) if (key.startsWith("profiles.") || key.startsWith("display.")) change.remove(key);
         change.apply();
         a.home(); a.note("Settings restored");
     }
@@ -260,16 +267,7 @@ final class Menus {
             a.item("Phone details",()->a.info("Nokia 5000d-2","V 03.50 EJ\n11-04-08\nRM-362\n\nNative Android launcher with additional V 05.45 themes and media"));
         });
     }
-    private void profiles() {
-        a.menu("Profiles",()->{
-            for (String name:new String[]{"General","Silent","Meeting","Outdoor","My style 1","My style 2"}) {
-                a.icon(null,name,"",()->a.menu(name,()->{
-                    a.item("Activate",()->{ a.save("profile",name); a.home(); a.note(name+" activated"); });
-                    a.item("Personalise",()->system(Settings.ACTION_SOUND_SETTINGS));
-                }));
-            }
-        });
-    }
+    private void profiles() { profiles.open(); }
     private void connectivity() {
         a.menu("Connectivity",()->{
             a.item("Bluetooth",()->system(Settings.ACTION_BLUETOOTH_SETTINGS));
@@ -279,16 +277,12 @@ final class Menus {
         });
     }
     private void display() {
-        a.menu("Display",()->{
-            a.item("Wallpaper",this::wallpapers);
-            a.item("Active standby",a.get("active","Off"),()->choose("Active standby","active","Off","On"));
-            a.item("Screen saver","Preview",a.screen::preview);
-            a.item("Show date",a.get("date","Off"),()->choose("Show date","date","Off","On"));
-            a.item("Clock format",a.get("clock","24 h"),()->choose("Clock format","clock","24 h","12 h"));
+        new DisplaySettings(a).open(this::wallpapers,()->a.compact("Options",()->{
+            a.item("Active standby",()->choose("Active standby","active","Off","On"));
             a.item("Operator name",()->a.edit("Operator name",a.get("operator",""),1,s->a.save("operator",s.isEmpty()?null:s)));
             a.item("Main menu view",this::views);
             a.item("Brightness",()->system(Settings.ACTION_DISPLAY_SETTINGS));
-        });
+        }));
     }
     private void choose(String title,String key,String... choices) {
         a.menu(title,()->{

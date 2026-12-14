@@ -56,6 +56,7 @@ public final class JmeActivity extends Activity implements JmeRuntime.Host {
             return insets;
         });
         runtime=new JmeRuntime(app,new File(getFilesDir(),"jme/"+app),this);
+        runtime.tones=getIntent().getBooleanExtra("tones",true);
         events.start();queue=new Handler(events.getLooper());
         queue.post(()->{
             try{midlet=load(this,runtime,getCodeCacheDir());}catch(Throwable e){failure(e);}

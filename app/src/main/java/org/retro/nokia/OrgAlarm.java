@@ -12,11 +12,10 @@ import static android.graphics.Paint.Align.*;
 import static android.view.KeyEvent.*;
 
 /** RM-362 alarm form. The Android Clock app owns alarm delivery. */
-final class OrgAlarm extends OrgPanel {
+final class OrgAlarm extends NokiaForm {
     private static final String P="org.alarm.";
     private static final String[] LABEL={"Alarm:", "Alarm time:", "Repeat:", "Repeat days:", "Alarm tone:", "Snooze time-out:"};
     private static final String[] DAYS={"Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"};
-    private final String theme;
     private int row=1, field, days, time;
     private String label;
     private boolean enabled=true, repeat, silent, typing, changed;
@@ -24,7 +23,6 @@ final class OrgAlarm extends OrgPanel {
     OrgAlarm(Ui ui) {
         super(ui,"Alarm clock");
         SharedPreferences p=ui.prefs();
-        theme="themes/"+p.getString("theme","Blue Impressions")+"/";
         time=p.getInt(P+"time",LocalTime.now().toSecondOfDay()/60);
         label=p.getString(P+"label","");
         int old=p.getInt(P+"repeat",0);
@@ -59,23 +57,11 @@ final class OrgAlarm extends OrgPanel {
         for (int i=0;i<6;i++) {
             if (i==3 && !repeat) continue;
             boolean selected=i==row;
-            int color=selected?WHITE:switch(theme) {
-                case "themes/Lights/" -> 0xff999999;
-                case "themes/Neon Grid/" -> 0xff333333;
-                case "themes/Equalizer/" -> 0xffcccccc;
-                case "themes/Tinted rhythm/" -> WHITE;
-                case "themes/Electro equalizer/", "themes/White impressions/" -> 0xff909090;
-                default -> 0xff000000;
-            };
+            int color=fieldColor(selected);
             int height=i==1 || i==5?63:38;
             ui.lcd(c,LABEL[i],MenuType.DETAIL,3,top+18,222,ui.ink(),LEFT);
             top+=26;
-            String focus=switch(theme) {
-                case "themes/Electro equalizer/","themes/White impressions/","themes/Tinted rhythm/" -> "selected.png";
-                case "themes/Lights/" -> "popup.png";
-                default -> "bar.png";
-            };
-            ui.art(c,theme+(selected?focus:"form.png"),2,top,222,height);
+            fieldBackground(c,top,height,selected);
             if (i==1) {
                 ui.lcd(c,"HH:MM",MenuType.DETAIL,113,top+21,170,color,CENTER);
                 if (selected) {
@@ -100,12 +86,7 @@ final class OrgAlarm extends OrgPanel {
             }
             top+=height+7;
         }
-        int y=2+index*(h-4)/n, height=(h-4)/n;
-        ui.art(c,"art/25.png",225,2,15,h-6);
-        ui.art(c,"art/26.png",225,h-4,15,2);
-        ui.art(c,"art/24.png",225,y,15,3);
-        ui.art(c,"art/22.png",225,y+3,15,height-6);
-        ui.art(c,"art/23.png",225,y+height-3,15,3);
+        scrollbar(c,index,n);
     }
 
     private void repeatDays() {
