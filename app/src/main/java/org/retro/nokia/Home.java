@@ -215,6 +215,13 @@ public final class Home extends Activity implements Ui {
         if (run!=null && results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED) run.run();
         else note("Access not granted");
     }
+    void createDocument(String name,String mime,Consumer<Uri> callback) {
+        picked=callback;
+        Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mime).putExtra(Intent.EXTRA_TITLE,name);
+        try { startActivityForResult(intent,3); }
+        catch (RuntimeException e) { picked=null; note("File picker unavailable"); }
+    }
     public void pick(String mime,Consumer<Uri> callback) {
         picked=callback;
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE)
@@ -229,6 +236,8 @@ public final class Home extends Activity implements Ui {
             return;
         }
         Consumer<Uri> callback=picked; picked=null;
+        if (code==3 && result==RESULT_OK && data!=null && callback!=null && data.getData()!=null
+                && "content".equals(data.getData().getScheme())) callback.accept(data.getData());
         if (code==2 && result==RESULT_OK && data!=null && data.getData()!=null && callback!=null) {
             Uri uri=data.getData();
             try { getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION); }

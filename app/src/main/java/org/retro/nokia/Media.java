@@ -7,7 +7,8 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.MediaStore;
+import java.io.FileInputStream;
+import java.io.OutputStream;
 import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.webkit.MimeTypeMap;
@@ -82,9 +83,9 @@ final class Media {
             List<Entry> files = library("");
             // RM-362 EJ 03.50 reports allocated space, including the small download bookmarks.
             Folder[] folders = {
-                new Folder("Images", () -> folderSize(files, IMAGE, 0),
+                new Folder("Images", () -> folderSize(library(IMAGE), IMAGE, 0),
                         () -> count(library(IMAGE)), () -> documents("Images", IMAGE)),
-                new Folder("Video clips", () -> folderSize(files, VIDEO, 1),
+                new Folder("Video clips", () -> folderSize(library(VIDEO), VIDEO, 1),
                         () -> count(library(VIDEO)), () -> documents("Video clips", VIDEO)),
                 new Folder("Music files", () -> folderSize(files, AUDIO, 420),
                         () -> count(songs()), () -> documents("Music files", AUDIO)),
@@ -184,17 +185,17 @@ final class Media {
     void media() {
         ui.menu("Media", () -> {
             ui.item("Camera", this::camera);
-            ui.item("Video", () -> capture(MediaStore.INTENT_ACTION_VIDEO_CAMERA));
+            ui.item("Video", () -> capture(true));
             ui.item("Music player", this::player);
             ui.item("Radio", this::radio);
             ui.item("Voice recorder", this::recorder);
         });
     }
 
-    void camera() { capture(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA); }
+    void camera() { capture(false); }
 
-    private void capture(String action) {
-        ui.launch(new Intent(action));
+    private void capture(boolean video) {
+        ui.launch(new Intent(ui.activity(),CameraActivity.class).putExtra("video",video));
     }
 
     void radio() {
@@ -361,13 +362,33 @@ final class Media {
                 ui.soft("", null, "Open");
                 return;
             }
-            rows(items);
-            String action = AUDIO.equals(type) ? "Play" : IMAGE.equals(type) ? "View" : "Open";
+            if (IMAGE.equals(type) || VIDEO.equals(type)) {
+                ui.layout(Ui.Layout.FOLDERS,"",null);
+                for (int i=0;i<items.size();i++) {
+                    int index=i;
+                    Entry file=items.get(i);
+                    boolean local="file".equals(file.uri.getScheme());
+                    boolean image=IMAGE.equals(type);
+                    String label=file.title(),detail="";
+                    if (local) {
+                        java.time.LocalDateTime stamp=java.time.Instant.ofEpochMilli(new File(file.uri.getPath()).lastModified())
+                                .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime();
+                        label=(image?"Image ":"Video ")+stamp.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss",Locale.ROOT));
+                        detail=DisplaySettings.formatDate(stamp.toLocalDate(),ui.prefs().getString("display.order","DD MM YYYY"),
+                                ui.prefs().getString("display.separator","-"),false);
+                    }
+                    ui.icon(image?"art/342.png":"art/435.png",label,detail,()->open(items,index));
+                }
+            } else rows(items);
+            String action = AUDIO.equals(type) || VIDEO.equals(type) ? "Play" : IMAGE.equals(type) ? "View" : "Open";
             ui.soft("Options", () -> {
                 Entry item = items.get(selected.getAsInt());
-                ui.menu("Options", () -> {
+                ui.options(() -> {
                     ui.item("Browse files", () -> { ui.back(); pick(type); });
-                    if (item.asset() == null)
+                    if ("file".equals(item.uri.getScheme()) && item.asset()==null) {
+                        ui.item("Save a copy",()->{ ui.back(); export(item); });
+                        ui.item("Delete",()->{ ui.back(); remove(item,true); });
+                    } else if (item.asset() == null)
                         ui.item("Remove from list", () -> { ui.back(); remove(item, false); });
                 });
             }, action);
@@ -385,12 +406,12 @@ final class Media {
         }
     }
 
-    private void remove(Entry file, boolean recording) {
-        String question = recording ? "Delete " + file.name + "?" : "Remove " + file.name + " from Gallery?";
+    private void remove(Entry file, boolean owned) {
+        String question = owned ? "Delete " + file.name + "?" : "Remove " + file.name + " from Gallery?";
         ui.confirm(question, () -> {
-            if (recording) {
+            if (owned) {
                 if (!new File(file.uri.getPath()).delete()) {
-                    ui.note("Could not delete recording");
+                    ui.note("Could not delete file");
                     return;
                 }
             } else {
@@ -401,12 +422,40 @@ final class Media {
                 // The wallpaper or another launcher feature may still use the same read grant.
             }
             ui.refresh();
-            ui.note(recording ? "Deleted" : "Removed from list");
+            ui.note(owned ? "Deleted" : "Removed from list");
         });
+    }
+
+    private void export(Entry item) {
+        if (!(ui instanceof Home home)) return;
+        home.createDocument(item.name,item.type,uri->background(()->{
+            boolean ok=false;
+            try (FileInputStream in=new FileInputStream(new File(item.uri.getPath()));
+                 OutputStream out=ui.activity().getContentResolver().openOutputStream(uri,"wt")) {
+                if (out==null) throw new IOException("No output");
+                byte[] buffer=new byte[65536];
+                int n;
+                while ((n=in.read(buffer))!=-1) out.write(buffer,0,n);
+                ok=true;
+            } catch (IOException | RuntimeException failed) { ok=false; }
+            String result=ok?"Copy saved":"Copy failed";
+            main.post(()->{if (!ui.activity().isDestroyed()) ui.note(result);});
+        }));
     }
 
     private List<Entry> library(String type) {
         List<Entry> items = new ArrayList<>();
+        // Received files and the document grant list contain imports only.
+        if (IMAGE.equals(type) || VIDEO.equals(type)) {
+            boolean video=VIDEO.equals(type);
+            File folder=new File(ui.activity().getFilesDir(),"captures");
+            File[] files=folder.listFiles((dir,name)->name.endsWith(video?".mp4":".jpg"));
+            if (files!=null) {
+                Arrays.sort(files,Comparator.comparingLong(File::lastModified).reversed());
+                for (File file:files) if (file.isFile())
+                    items.add(new Entry(Uri.fromFile(file),file.getName(),video?"video/mp4":"image/jpeg"));
+            }
+        }
         try {
             JSONArray data = new JSONArray(ui.prefs().getString(LIBRARY, "[]"));
             for (int i = 0; i < data.length(); i++) {
@@ -477,6 +526,10 @@ final class Media {
     private void open(List<Entry> items, int index) {
         Entry chosen = items.get(index);
         String type = chosen.type.startsWith(AUDIO) ? AUDIO : chosen.type.startsWith(IMAGE) ? IMAGE : null;
+        if (chosen.type.startsWith(VIDEO)) {
+            ui.launch(new Intent(ui.activity(),VideoActivity.class).putExtra("clip",chosen.uri.toString()));
+            return;
+        }
         if (type == null) {
             ui.launch(new Intent(Intent.ACTION_VIEW).setDataAndType(chosen.uri, chosen.type)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));

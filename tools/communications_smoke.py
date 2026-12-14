@@ -17,12 +17,13 @@ def changed(a,b):
     return ImageChops.difference(a,b).crop((0,48,224,292)).getbbox()
 
 adb('shell','am force-stop org.retro.nokia; am start -W -n org.retro.nokia/.Home')
-frame("idle",6)
+frame("idle",8)
 ok,back,left,down,menu="ENTER","BACK","DPAD_LEFT","DPAD_DOWN","MENU"
 press(back)
-names=frame("names",2)
+names=frame("names",4)
 press(ok)
-person=frame("person",2)
+person=frame("person",4)
+assert changed(names,person) and person.getpixel((197,74))[0]>150, "Contact card did not open"
 press(menu)
 frame("person-options")
 press(back,back,back,ok,2,2)
@@ -56,7 +57,6 @@ def has_icon(frame,number,x,y):
 assert any(has_icon(log,i,0,51) and has_icon(detail,i,0,52) for i in (458,459,460)), "Wrong call screens"
 assert any(has_icon(inbox,i,0,51) for i in (469,470)), "Missing message envelope"
 assert has_icon(templates,590,0,51)
-assert person.getpixel((197,74))[0]>150, "Portrait absent"
 assert new.getpixel((12,80))!=new.getpixel((12,87)), "New contact missing"
 for paper in (reader,preview):
     assert min(paper.getpixel((210,270)))>200, "Message paper absent"
