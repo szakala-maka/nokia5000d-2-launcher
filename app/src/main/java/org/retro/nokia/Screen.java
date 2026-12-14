@@ -21,6 +21,7 @@ final class Screen extends View {
     private static final int TOP=46, KEYS=26, LIST_TOP=48, LIST_WIDTH=224, SCROLL_X=225;
     private static final int WHITE=Color.WHITE, BLACK=Color.BLACK;
     private final Home a;
+    private final MenuType type;
     private final Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final LruCache<String,Bitmap> images=new LruCache<>(64);
     private int h,ink,bat,level;
@@ -57,6 +58,7 @@ final class Screen extends View {
     Screen(Home home) {
         super(home);
         a=home;
+        type=new MenuType(home);
         setFocusableInTouchMode(true);
         setBackgroundColor(BLACK);
         setContentDescription("Nokia 5000");
@@ -149,7 +151,7 @@ final class Screen extends View {
         c.save(); c.translate(ox,oy); c.scale(scale,scale); c.clipRect(0,0,240,h);
         String theme=a.get("theme","Blue Impressions");
         dir="themes/"+theme+"/";
-        ink=theme.startsWith("Green")||theme.startsWith("Purple")?BLACK:0xffe6f0ff;
+        ink=theme.startsWith("Green")||theme.startsWith("Purple")?BLACK:0xffcecfcf;
         Page page=a.page();
         long elapsed=SystemClock.uptimeMillis()-openingTime;
         if (elapsed>=560 || page==null || !page.title.equals(openingTitle)) openingPage=null;
@@ -166,8 +168,8 @@ final class Screen extends View {
                 status(c,false);
                 String title=page.panel!=null?page.panel.title():page.title;
                 if (page.main && columns(page)==3 && !labels()) title=page.rows.get(page.selected).label;
-                label(c,title,2,40,18,false,ink,204,false);
-                if (!page.rows.isEmpty()) right(c,Integer.toString(page.selected+1),237,40,17,false,ink);
+                type.draw(c,title,MenuType.TITLE,2,40,204,ink,Paint.Align.LEFT);
+                if (!page.rows.isEmpty()) type.draw(c,Integer.toString(page.selected+1),MenuType.TITLE,238,40,32,ink,Paint.Align.RIGHT);
                 if (page.panel!=null) {
                     c.save(); c.translate(0,TOP); c.clipRect(0,0,240,h-TOP-KEYS);
                     page.panel.draw(c,240,h-TOP-KEYS); c.restore();
@@ -175,7 +177,7 @@ final class Screen extends View {
             }
             String[] keys=page==null?(a.shortcut<0?new String[]{"Go to","Menu","Names"}:
                 new String[]{"","Open","Back"}):
-                page.panel!=null?page.panel.keys():new String[]{page.left,page.center,page.main || page.title.equals("Profiles")?"Exit":"Back"};
+                page.panel!=null?page.panel.keys():new String[]{page.left,page.center,page.main?"Exit":"Back"};
             boolean pale=page!=null && ink==BLACK;
             if (page==null) image(c,"art/808.png",0,h-KEYS,240,KEYS);
             for (int i=0;i<3;i++) {
@@ -184,7 +186,7 @@ final class Screen extends View {
                 // Zones 0x91, 0xaa and 0xbd have a two-pixel inset and a taller centre.
                 int at=x+(i==0?2:i==1?40:78);
                 Paint.Align align=i==0?Paint.Align.LEFT:i==1?Paint.Align.CENTER:Paint.Align.RIGHT;
-                label(c,keys[i],at,h-(i==1?6:5),i==1?19:17,true,pale?BLACK:WHITE,76,align);
+                type.draw(c,keys[i],i==1?MenuType.CENTRE:MenuType.TITLE,at,h-(i==1?4:3),76,pale?BLACK:ink,align);
             }
             if (openingPage!=null) {
                 rect(c,0,0,240,h,0x77000000);
@@ -237,11 +239,11 @@ final class Screen extends View {
         if (bluetooth) image(c,"art/522.png",63,0,21,21);
         if (idle) {
             String t=time();
-            a.font.drawClock(c,t,237-a.font.clockWidth(t,21),20,21,ink);
-        } else right(c,time(),237,16,15,false,color);
+            type.draw(c,t,MenuType.CLOCK,240,27,64,ink,Paint.Align.RIGHT);
+        } else type.draw(c,time(),MenuType.TIME,240,17,64,ink,Paint.Align.RIGHT);
     }
     private void standby(Canvas c) {
-        String path=a.get("wall",a.prefs().contains("theme")?dir+"wall.png":"dots");
+        String path=a.get("wall",dir+"wall.png");
         Bitmap wall=path.equals("dots")?null:load(path);
         if (path.equals("dots")) {
             // Standby pattern transcribed from the handset photograph.
@@ -263,10 +265,11 @@ final class Screen extends View {
             c.drawBitmap(wall,null,new RectF(x,y,240-x,h-y),null);
         }
         if (path.equals("@wall") || path.startsWith("pictures/")) {rect(c,0,0,240,76,0x65000000);ink=WHITE;}
+        if (wall!=null) image(c,"art/807.png",0,0,240,30);
         status(c,true);
         String carrier=a.get("operator",operator==null||operator.isEmpty()?"No service":operator);
         label(c,carrier,3,39,17,false,ink,229,false);
-        if (a.get("date","On").equals("On")) {
+        if (a.get("date","Off").equals("On")) {
             String date=LocalDate.now().format(DateTimeFormatter.ofPattern("EEE dd.MM.yyyy",Locale.UK));
             label(c,date,3,60,16,false,ink,215,false);
         }
@@ -298,7 +301,8 @@ final class Screen extends View {
         int n=page.rows.size(),cols=columns(page);
         boolean labelled=cols==3 && labels();
         boolean profiles=page.title.equals("Profiles"), folders=page.title.equals("Applications");
-        int rh=cols==3?span/(labelled?3:4):profiles?34:folders || page.main?60:48;
+        boolean settings=page.title.equals("Settings"), web=page.title.equals("Web");
+        int rh=cols==3?span/(labelled?3:4):profiles?34:folders || settings || web || page.main?60:48;
         int visible=span/rh;
         int line=page.selected/cols,total=(n+cols-1)/cols;
         page.first=Math.max(0,Math.min(Math.max(0,total-visible),Math.min(line,Math.max(page.first,line-visible+1))));
@@ -309,20 +313,25 @@ final class Screen extends View {
             int color=selected && (ink!=BLACK || cols==3)?WHITE:ink;
             if (cols==3) {
                 // 0x1281 / 0x13cf. Three 74-pixel cells leave two one-pixel gutters.
-                int x=i%3*75;
+                int x=i%3*74;
                 int y=top+(rh-(labelled?81:61))/2;
-                if (selected) image(c,dir+"grid.png",x,y,74,labelled?80:61);
+                if (selected) image(c,dir+"grid.png",x,y,74,labelled?81:61);
                 image(c,row.icon,x,y,74,61);
-                if (labelled) label(c,row.label,x+37,y+63+13,15,false,color,74,true);
+                if (labelled) type.draw(c,row.label.equals("Applications")?"Apps.":row.label,
+                        MenuType.GRID,x+37,y+78,74,color,Paint.Align.CENTER);
                 continue;
             }
             if (selected) image(c,dir+"bar.png",0,top,LIST_WIDTH,rh);
             if (profiles) { // 0x130f
-                label(c,row.label,4,top+24,20,true,color,216,false);
+                type.draw(c,row.label,MenuType.ROW,2,top+23,220,color,Paint.Align.LEFT);
             } else if (folders) { // 0x17e3
-                image(c,row.icon,1,top+8,43,43);
-                label(c,row.label,48,top+22,20,true,color,172,false);
-                right(c,row.detail,220,top+51,17,false,color);
+                image(c,row.icon,8,top+7,43,43);
+                type.draw(c,row.label,MenuType.ROW,60,top+24,162,color,Paint.Align.LEFT);
+                type.draw(c,row.detail,MenuType.DETAIL,222,top+50,164,color,Paint.Align.RIGHT);
+            } else if (settings || web) {
+                image(c,row.icon,2,top+8,43,43);
+                type.draw(c,row.label,MenuType.ROW,48,top+25,174,color,Paint.Align.LEFT);
+                type.draw(c,row.detail,MenuType.DETAIL,50,top+48,172,color,Paint.Align.LEFT);
             } else if (page.main) { // 0x127e, fit the available grid artwork into the 46 x 60 slot
                 image(c,row.icon,1,top+12,43,35);
                 label(c,row.label,50,top+36,18,false,color,170,false);
@@ -335,7 +344,9 @@ final class Screen extends View {
             }
         }
         if (total>1) {
-            int thumb=Math.max(12,span/total), y=LIST_TOP+(span-thumb)*line/(total-1);
+            // Even with three visible rows, the firmware reserves a fourth grid step.
+            int steps=cols==3?total+1:total;
+            int thumb=Math.max(12,span/steps), y=LIST_TOP+span*line/steps;
             if (ink==BLACK) {
                 rect(c,233,LIST_TOP,235,LIST_TOP+span,0x89000000);
                 rect(c,232,y,236,y+thumb,BLACK);

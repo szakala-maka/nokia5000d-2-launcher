@@ -261,7 +261,7 @@ public final class Home extends Activity implements Ui {
             if (k==KEYCODE_DPAD_CENTER) { menus.shortcut(index); return true; }
             if (k==KEYCODE_SOFT_RIGHT || k==KEYCODE_DPAD_DOWN || k==KEYCODE_DPAD_UP || k==KEYCODE_SOFT_LEFT) return true;
         }
-        if (k==KEYCODE_SOFT_RIGHT && p!=null && (p.main || p.title.equals("Profiles"))) { home(); return true; }
+        if (k==KEYCODE_SOFT_RIGHT && p!=null && p.main) { home(); return true; }
         if (k==KEYCODE_SOFT_RIGHT && (p==null || p.panel==null)) k=KEYCODE_BACK;
         int digit=k-KEYCODE_0;
         if (p==null) {

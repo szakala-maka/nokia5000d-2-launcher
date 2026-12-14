@@ -28,9 +28,10 @@ def shot(name,wait=1):
 def main():
     adb('shell','am','force-stop','org.retro.nokia')
     adb('shell','am','start','-W','-n','org.retro.nokia/.Home')
-    idle=shot('standby',2)
-    keys('23')
-    grid=shot('menu',2)
+    idle=shot('standby',5)
+    assert b'org.retro.nokia' in adb('shell','dumpsys window | grep mCurrentFocus'), 'Launcher lost focus'
+    keys('DPAD_CENTER')
+    grid=shot('menu',3)
     def content(im):
         w,h=im.size
         return im.crop((0,h//6,w,h*9//10))

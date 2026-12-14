@@ -1,7 +1,7 @@
 """Partial high-level model of the MCU / DSP messaging interface.
 
 RM-362 has two rings of 350 halfwords, measured at 0196C37C (03.50).
-No DSP code executes. Only basic PhoNet presence and liveness are modelled.
+No DSP code executes. Basic PhoNet, clock and MIDI control only. Audio is silent.
 """
 from collections import Counter
 
@@ -61,6 +61,12 @@ class Mailbox:
             self.requests[f"{msg[3]:02X}/{msg[9]:02X}"] += 1
             if msg[3] == 0xda and msg[9] == 0:
                 self._send(bytes([0x12,msg[2],0x7c,0xda,0,4,msg[7],msg[6],msg[8],1]))
+                machine.pending[2] |= RX
+            elif msg[3] == 0xe9 and msg[9] in (0,4,6,8,0x12):
+                # The music server waits for DSP MIDI control replies. The
+                # transaction and object IDs come from the request. A zero
+                # status is an estimate. No synthesis or streaming is modelled.
+                self._send(bytes([0x12,msg[2],0x7c,0xe9,0,8,msg[7],msg[6],msg[8],msg[9]+1,0,0,0,0]))
                 machine.pending[2] |= RX
             elif msg[3] == 0xf2 and msg[9] == 3:
                 # 65,536 periods of a nominal 32,768 Hz oscillator at 13 MHz.

@@ -21,6 +21,12 @@ IDLE = {"03.50":0x012684cc, "05.45":0x01266acc}
 POWER_WAIT = {"03.50":0x011075de, "05.45":0x01108b0e}
 RESET = 0x01000100
 
+# Nokia service schematic, rows 0..4 and columns 1..4. UIF lines are active low.
+KEYS = {name:(row,col) for row,line in enumerate((
+    ("Right","Return","F3","Left"), ("F2","Up","Down","F1"),
+    ("3","6","9","#"), ("2","5","8","0"), ("1","4","7","*"),
+)) for col,name in enumerate(line,1)}
+
 
 class Machine:
     def __init__(self, firmware, battery="normal"):
@@ -35,6 +41,7 @@ class Machine:
         self.battery = battery
         self.samples = dict(ADC)
         self.samples[6] = {"normal":460, "test":135, "local":55}[battery]
+        self.key = None
         self.gpio = [0, 0]
         self.chip = Counter()
         self.mailbox = Mailbox(cpu)
@@ -125,6 +132,8 @@ class Machine:
                 self.masks[group] |= value
             else:
                 self.masks[group] &= ~value
+                if group == 2 and value & 4:
+                    self.pending[2] &= ~4
         elif off in STATUS:
             self.pending[STATUS.index(off)] &= ~value
         elif off == 0x422:
@@ -133,8 +142,10 @@ class Machine:
                 self.power_reads += 1
             if value & 0x100:
                 # UEM-family ID, ADC and active-low power key are estimates.
+                # SIM switch (bit 2) closed with no card answering. The guest
+                # performs its own two activation attempts and reports no SIM.
                 data = {0x120:0x1130, 0x136:self.chip[0x36], 0x13a:self.samples.get(self.adc, 0),
-                        0x13f:2 if self.power_reads > 3 else 0}.get(value, 0)
+                        0x13f:6 if self.power_reads > 3 else 4}.get(value, 0)
                 cpu.mem_write(CTSI+0x424, data.to_bytes(4, "big"))
         elif off == 0x426 and self.cbus & 0x200:
             self.chip[self.cbus & 255] = value
@@ -165,7 +176,14 @@ class Machine:
         if kind == u.UC_MEM_WRITE:
             self._write(cpu, off, value)
             return
-        if off == 0x21e and self._half(0x21c) & 512:
+        if off in (0x400,0x40c):
+            # The guest checks both directions of the switch matrix.
+            data = 0x1f
+            if self.key:
+                row, col = KEYS[self.key]
+                data &= ~(1 << (row if off == 0x40c else col))
+            self.pending[2] &= ~4
+        elif off == 0x21e and self._half(0x21c) & 512:
             data = self._half(off)
             data = (data & ~64) | ((data & 128) >> 1)
         elif off in (0x20a, 0x20c):
@@ -248,6 +266,20 @@ class Machine:
                 self.panel.commit()
             if not self.paused:
                 break
+
+    def press(self, name, hold=8):
+        """Close one switch, let the guest debounce it, then release."""
+        if name not in KEYS or not self.paused or self.reset is not None:
+            raise ValueError("Choose a keypad key on a paused machine")
+        if not self.masks[2] & 4:
+            raise ValueError("Keypad interrupt is masked. Resume and try again.")
+        self.key = name
+        self.pending[2] |= 4
+        try:
+            self.run(hold)
+        finally:
+            self.key = None
+        self.run(8)
 
     def report(self):
         return dict(pc=f"{self.pc:08X}", reset=self.reset, timer_irqs=self.irqs,

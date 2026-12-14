@@ -77,6 +77,19 @@ def validate(path):
         full = render(fw.mcu, mode)
         shift = (240+2)*3
         assert machine.panel.pixels == full[shift:] + full[:shift]
+        if battery == "normal":
+            machine.run(4071)
+            assert machine.panel.transfers == 12 and machine.reset is None
+            expected = ("d5620d665dd5ff8b86e6ec1e5819ea4cbf7ffa805492dd780aea5b8c93f7287b" if older else
+                        "faf3cf6156fe86b24ed661595999f63f019af4369d7ecd1ef34e1dfa9ff3942d")
+            assert hashlib.sha256(machine.panel.pixels).hexdigest() == expected
+            machine.press("Return")
+            machine.run(320,180000)
+            for key in ("Return", "F2", "Return", "Return"):
+                machine.press(key)
+                machine.run(20)
+            assert machine.reset is None
+            print(fw.version, "menu", hashlib.sha256(machine.panel.pixels).hexdigest(), flush=True)
         del machine
         import gc
         gc.collect()

@@ -13,7 +13,7 @@ def press(*codes):
     keys(*(f'KEYCODE_{k}' if isinstance(k,int) else k for k in codes))
 
 adb('shell','am force-stop org.retro.nokia; am start -W -n org.retro.nokia/.Home')
-idle=shot('key-idle',2)
+idle=shot('key-idle',5)
 adb('shell','input tap 120 195; input swipe 180 400 180 30 180')
 assert same(idle,shot('key-untouched')), 'unexpected touch navigation'
 press('MENU')
@@ -22,7 +22,9 @@ assert not same(idle,go)
 press('BACK','ENTER',4,1)
 profiles=shot('key-profiles')
 press('BACK')
-assert same(idle,shot('key-exit')), 'Profiles Exit should return to standby'
+assert not same(idle,shot('key-settings')), 'Profiles Back should show Settings'
+press('BACK','BACK')
+assert same(idle,shot('key-exit')), 'Menu Exit should return to standby'
 press('NUMPAD_1',2,3)
 number=shot('key-number')
 press('DPAD_LEFT','BACK',2,'DPAD_RIGHT')

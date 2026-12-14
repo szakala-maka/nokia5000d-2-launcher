@@ -102,25 +102,15 @@ final class Menus {
     }
 
     private void applications() {
+        // Original installed suite sizes shown by RM-362 EJ, including suite data.
         a.menu("Applications",()->{
-            a.icon(path(250),"Games",folderSize("jme"),()->openFolder("Games",this::games));
-            a.icon(path(250),"Collection",folderSize("icons"),()->openFolder("Collection",this::collection));
+            a.icon(path(250),"Games","685 kB",()->openFolder("Games",this::games));
+            a.icon(path(250),"Collection","677 kB",()->openFolder("Collection",this::collection));
             a.soft("Options",()->a.menu("Options",()->{
                 a.item("Android apps",this::apps);
                 a.item("Downloads",()->system("android.intent.action.VIEW_DOWNLOADS"));
             }),"Open");
         });
-    }
-    private String folderSize(String dir) {
-        int bytes=0;
-        try {
-            for (String file:a.getAssets().list(dir)) {
-                if (dir.equals("icons") && !file.matches("(Converter|Download!|Opera Mini|Calculator)[.]png")) continue;
-                String path=dir+"/"+file+(dir.equals("jme")?"/suite.jar":"");
-                try (java.io.InputStream in=a.getAssets().open(path)) { bytes+=in.available(); }
-            }
-        } catch (IOException e) { return ""; }
-        return Math.round(bytes/1024f)+" kB";
     }
     private void openFolder(String title,Runnable open) {
         Home.Page parent=a.page();
@@ -149,9 +139,10 @@ final class Menus {
     private void midlet(String name,Runnable action) { a.icon("icons/"+name+".png",name,"",action); }
     private void web() {
         a.menu("Web",()->{
-            a.item("Home",a.get("url","www.nokia.com"),()->browse(a.get("url","www.nokia.com")));
+            a.icon(path(314),"Nokia.com","",()->browse("www.nokia.com"));
+            a.item("Home",()->browse(a.get("url","www.nokia.com")));
+            a.icon(path(311),"Bookmarks","",this::bookmarks);
             a.item("Go to address",()->a.edit("Go to address","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI,this::browse));
-            a.item("Bookmarks",this::bookmarks);
             a.item("Settings",()->a.edit("Home page",a.get("url","www.nokia.com"),1,u->a.save("url",u.trim())));
         });
     }
@@ -188,8 +179,8 @@ final class Menus {
     private void system(String action) { a.launch(new Intent(action)); }
     private void settings() {
         a.menu("Settings",()->{
-            a.item("Profiles",a.get("profile","General"),this::profiles);
-            a.item("Themes",a.get("theme",THEMES[0]),this::themes);
+            a.item("Profiles",this::profiles);
+            a.item("Themes",a.get("theme",THEMES[0])+".nth",this::themes);
             a.item("Tones",()->system(Settings.ACTION_SOUND_SETTINGS));
             a.item("Display",this::display);
             a.item("Date and time",()->system(Settings.ACTION_DATE_SETTINGS));
@@ -226,7 +217,7 @@ final class Menus {
             a.item("Wallpaper",this::wallpapers);
             a.item("Active standby",a.get("active","Off"),()->choose("Active standby","active","Off","On"));
             a.item("Screen saver","Preview",a.screen::preview);
-            a.item("Show date",a.get("date","On"),()->choose("Show date","date","On","Off"));
+            a.item("Show date",a.get("date","Off"),()->choose("Show date","date","Off","On"));
             a.item("Clock format",a.get("clock","24 h"),()->choose("Clock format","clock","24 h","12 h"));
             a.item("Operator name",()->a.edit("Operator name",a.get("operator",""),1,s->a.save("operator",s.isEmpty()?null:s)));
             a.item("Main menu view",this::views);

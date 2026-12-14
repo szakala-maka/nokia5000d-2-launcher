@@ -10,7 +10,7 @@ from tkinter import ttk, filedialog, messagebox
 
 from flash import Firmware
 from layout import read_layouts
-from machine import Machine
+from machine import Machine, KEYS
 from raster import render
 
 MODES = {"Test mode":5, "Local mode":6, "Contact service":7, "RGB bars":8}
@@ -21,7 +21,7 @@ def advance(machine, update, events):
     while events:
         if machine.reset is not None:
             break
-        count = min(events, 64 if machine.irqs >= 128 else 8)
+        count = min(events, 64 if 128 <= machine.irqs < 4000 else 8)
         machine.run(count)
         events -= count
         update(machine.report(), bytes(machine.panel.pixels))
@@ -29,7 +29,7 @@ def advance(machine, update, events):
 
 
 def execute(fw, update, battery="normal"):
-    return advance(Machine(fw, battery), update, 129)
+    return advance(Machine(fw, battery), update, 4200 if battery == "normal" else 129)
 
 
 def summary(fw):
@@ -41,8 +41,8 @@ class Workbench:
     def __init__(self, root, path=None, variant="blu"):
         self.root = root
         root.title("RM-362  /  Firmware workbench")
-        root.minsize(760, 550)
-        root.geometry("860x600")
+        root.minsize(820, 600)
+        root.geometry("920x660")
         root.configure(background="#eef1f5")
         self.tasks = queue.Queue()
         self.machine = self.fw = self.banks = self.image = self.boot_frame = None
@@ -85,12 +85,17 @@ class Workbench:
         self.tabs.bind("<<NotebookTabChanged>>", self.changed)
         self.state = tk.StringVar(value="Waiting for firmware")
         ttk.Label(self.console, textvariable=self.state, font=("Consolas",10)).pack(anchor="w")
+        self.hint = ttk.Label(self.console, justify="left", text=(
+            "Enter   Select      F1   Left softkey      F2 / Backspace   Right softkey\n"
+            "Arrows   Navigate      0-9   Dial      * / #   Symbols      Space   Advance"))
+        self.hint.pack(anchor="w", pady=(8,0))
+        root.bind("<KeyPress>", self.on_key)
         self.log = tk.Text(self.console, font=("Consolas",10), width=35, height=10,
                            wrap="word", borderwidth=0, padx=10, pady=8, state="disabled")
         self.log.pack(fill="both", expand=True, pady=8)
         actions = ttk.Frame(self.console)
         actions.pack(fill="x")
-        self.resume = ttk.Button(actions, text="Resume 512 events", command=self.more, state="disabled")
+        self.resume = ttk.Button(actions, text="Advance 40 events", command=self.more, state="disabled")
         self.resume.pack(side="left")
         ttk.Button(actions, text="Save boot report…", command=self.save_report).pack(side="right")
         ttk.Label(self.test, wraplength=355, text="Run the original LCD routine in a separate CPU instance. "
@@ -118,7 +123,7 @@ class Workbench:
         self.rows.configure(yscrollcommand=scroll.set)
         self.rows.pack(fill="both",expand=True)
         self.rows.bind("<<TreeviewSelect>>", self.highlight)
-        self.status = tk.StringVar(value="Experimental hardware model. Standby and keypad interaction are unverified.")
+        self.status = tk.StringVar(value="Open the matching MCU, PPM and content set. Use normal battery for the phone UI.")
         ttk.Label(root, textvariable=self.status, padding=(16,8)).pack(fill="x")
         self.poll()
         if path:
@@ -145,7 +150,7 @@ class Workbench:
         self.clear()
         self.state.set("Ready")
         self.console_text("Cold boot starts at 01000100.\n\nBattery ID selects the simulated battery sense reading. "
-                          "The firmware chooses a startup mode. Use the other tabs for independent firmware calls.")
+                          "Use normal for the phone UI. Wait for the SIM prompt, then press Enter. The LCD may take a minute to update.")
         self.status.set("MCU verified. Choose Cold boot or an isolated routine.")
 
     def launch(self, label, action, callback):
@@ -199,7 +204,7 @@ class Workbench:
             battery = self.battery.get()
             def boot():
                 self.machine = Machine(self.fw, battery)
-                return self.advance(129)
+                return self.advance(4200 if battery == "normal" else 129)
             self.launch("Executing firmware...", boot, self.finish)
 
     def advance(self, count):
@@ -213,7 +218,40 @@ class Workbench:
 
     def more(self):
         if self.ready() and self.machine and self.machine.reset is None:
-            self.launch("Continuing firmware...", lambda:self.advance(512), self.finish)
+            self.launch("Continuing firmware...", lambda:self.advance(40), self.finish)
+
+    def on_key(self, event):
+        if self.tabs.index("current") or not self.machine or self.machine.reset is not None:
+            return
+        key = {"BackSpace":"F2", "KP_Enter":"Return", "asterisk":"*", "numbersign":"#",
+               "KP_Multiply":"*", "KP_Add":"#"}.get(event.keysym,event.keysym)
+        if key.startswith("KP_"):
+            key = key[3:]
+        if key not in KEYS and key != "space":
+            return
+        if not self.busy:
+            if key == "space":
+                self.more()
+            else:
+                self.send(key)
+        return "break"
+
+    def send(self, key):
+        if not self.ready() or not self.machine or self.machine.reset is not None:
+            return
+        if not self.machine.masks[2] & 4:
+            self.status.set("Keypad busy. Press Space to advance.")
+            return
+        def step():
+            try:
+                self.machine.press(key)
+                # Allow the startup animation and flash setup to finish.
+                first = self.machine.battery == "normal" and self.machine.irqs < 4250
+                return self.advance(320 if first and key == "Return" else 20)
+            except Exception:
+                self.machine = None
+                raise
+        self.launch("Sending " + key + " to the keypad...", step, self.finish)
 
     def console_text(self, text):
         self.log.configure(state="normal")
@@ -231,9 +269,10 @@ class Workbench:
             self.show(self.boot_frame, "Boot LCD   ·   240 × 320")
 
     def finish(self, report):
-        self.status.set("Guest requested reset before standby. Trace retained." if report["reset"] is not None
+        self.view.focus_set()
+        self.status.set("Guest requested reset. Trace retained." if report["reset"] is not None
                         else f"Paused after {report['timer_irqs']:,} interrupts. " +
-                        ("Normal startup is incomplete. Try Test or Local battery ID." if report["battery"] == "normal"
+                        ("Ready for keyboard input. Press Space to advance time." if report["battery"] == "normal"
                          else "The LCD shows the last transfer from this boot."))
 
     def clear(self):

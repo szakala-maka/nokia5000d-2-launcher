@@ -1,16 +1,28 @@
 # RM-362 firmware workbench for Windows x64
 
-This separate development tool runs the original ARM and Thumb code from a supplied Nokia update. The Android launcher runs independently. **Normal startup is incomplete.** You can inspect firmware-drawn diagnostic screens and measure UI layouts. There is no interactive standby, main menu or keypad yet.
+This separate development tool runs the original ARM and Thumb code from a supplied Nokia update. The Android launcher runs independently. Both tested Blue Impressions updates reach the original standby and main menu. The emulator advances the hardware in batches, pausing between keys. It has no persistent flash or audio output.
 
 ## Start
 
-1. Download the [Windows workbench ZIP](https://github.com/szakala-maka/nokia5000d-2-launcher/releases/download/v0.5.0-shell-preview/RM362-Firmware-Workbench-v0.5.0-x64.zip) and extract the entire folder.
+1. Extract the separately distributed Windows workbench ZIP, or follow the source build steps below. GitHub release assets are Android APKs only.
 2. Extract your own Nokia update separately. Keep the matching files together. For example, use `rm362__03.50.mcusw`, `rm362__03.50.ppm_ej` and `rm362__03.50.image_ej_blu`. Version 05.45 uses region EL. Choose the colour before opening the MCU. Only original, trusted files should be used.
 3. Open **Start RM362.cmd**, choose **Open .mcusw** and select the MCU file. The loader checks the MCU hash, A2 records and decoded image. It loads the adjacent language and content images for boot. Firmware is excluded from the download.
-4. Choose **test** under Battery ID, then **Cold boot**. The emulator starts a new machine with a volatile copy of flash. The original software selects Test mode. Try **local** for Local mode. The **normal** setting currently reaches a white LCD. **Resume** advances the existing machine by up to 512 idle events. Save the captured LCD as a PNG or export a JSON trace.
-5. The **LCD diagnostics** tab runs individual drawing routines in fresh CPU instances. **Layout tables** runs and checks the guest layout routines. Select a row to highlight a rectangle. These outlines are drawn by the workbench. See [layout measurements](layout.md) for screen assignments and the two sets of IDs.
+4. Choose **normal** under Battery ID, then **Cold boot**. The emulator starts a new machine with a volatile copy of flash. Wait for the bottom status line to say **Ready** after each action. The LCD starts white while the phone tries to find a SIM.
+5. Press **Enter** at the no-SIM prompt. Allow a few minutes on slower machines for the logo and first-time flash initialization. Press **Enter** at the headphone prompt, **F2** at Date and time settings and **Enter** to dismiss the confirmation. Press **Enter** from standby for Menu.
+
+Use the arrow keys, Enter, F1 and F2 for the D-pad, centre and softkeys. Backspace also activates the right softkey. Use the number row for digits. Space advances 40 events for animations and notifications. Use the first tab for keyboard control. Save the captured LCD as a PNG or export a JSON trace. If a sequence stalls, cold boot starts over.
+
+Choose **test** or **local** for a service screen. The **LCD diagnostics** tab runs individual drawing routines in fresh CPU instances. **Layout tables** runs and checks the guest layout routines. Select a row to highlight a rectangle. These outlines are drawn by the workbench. See [layout measurements](layout.md) for screen assignments and the two sets of IDs.
 
 ## Captures from cold boot
+
+These are original 03.50 firmware frames from a normal boot with blue content. The headset indication is a hardware modeling artifact. The phone starts with its default 2008 date.
+
+![SIM prompt](screens/firmware-sim.png) ![Standby](screens/firmware-standby.png) ![Menu](screens/firmware-menu.png)
+
+![Media selected](screens/firmware-media-focus.png) ![Web](screens/firmware-web.png)
+
+![Settings](screens/firmware-settings.png) ![Profiles](screens/firmware-profiles.png) ![Applications](screens/firmware-applications.png)
 
 The left capture shows the 03.50 Test mode boot. The right shows 05.45 Local mode. Both come from the emulated LCD bus.
 
@@ -26,10 +38,13 @@ The A2 loader applies the DCT4 word transform, pins both MCU builds by SHA-256 a
 | ROM | Selected ROM service returns and a copy routine at 0x00840000. The update omits the silicon ROM and per-device data. Some service calls are no-ops. |
 | Memory | 32 MiB flash, decoded MCU view, raw alias, volatile Intel-style NOR commands, 4 MiB PSRAM and estimated on-chip memory ranges |
 | Power and interrupts | Partial UEMCLite CBUS, GPIO loopback, battery ADC, power key, CTSI masks, timer compare and ARM IRQ entry. The scheduler runs until observed idle points. |
-| DSP | High-level MDI mailbox with two 350-word rings, presence and clock responses. The Lead3 DSP program does not run. Many requests lack replies. |
+| DSP | High-level MDI mailbox with two 350-word rings, presence, clock and silent MIDI control responses. The Lead3 DSP program does not run. Many requests lack replies. |
+| Keypad | UIF switch matrix on 0x06010400 and 0x0601040C. The guest handles keypad IRQ, debounce, scanning and release. One key at a time. |
 | LCD | DCS windows and pixel transfers through 0x03400000 and 0x03400020. ID reads return zero so the firmware uses its fallback driver. The full window starts at (2,1). Boot diagnostic text appears two pixels left and one pixel above the isolated rendering. Actual panel alignment remains unverified. |
 
-The emulator lacks full SIM, HAZE, RF, audio, Bluetooth, camera, keypad and power-management hardware. Startup timing, product configuration and chip identities remain approximate. No booted UI screenshot has been used to claim menu parity. The [launcher screenshots](screens/menu.png) come from Android. Measured frame and cell rectangles in the launcher come from the original firmware routines run in isolation.
+The emulator lacks full SIM, HAZE, RF, audio, Bluetooth, camera and power-management hardware. It may hang or reset on untested screens. Startup timing, product configuration and chip identities remain approximate. The [launcher screenshots](screens/menu.png) come from Android. Firmware screens above provided the reference for correcting template placement, font sizing, labels and Back navigation.
+
+On 03.50, the simulated SIM switch in UEM status bit 2 permits two card activation attempts. The guest completes its timeout path around interrupt 4012 and requests confirmation. Sending the centre switch at row 0, column 2 accepts the prompt. After the logo, missing DSP MIDI abort acknowledgements originally caused reset reason 27. The mailbox now acknowledges the observed MIDI control requests. Payloads and timing remain estimates.
 
 ## Reproduce
 
@@ -40,7 +55,14 @@ From the extracted Windows kit, run the following in PowerShell.
 .\runtime\python.exe .\source\check.py C:\RM362\rm362__03.50.mcusw
 ```
 
-The checks compare guest diagnostics against bitmap decoding, exercise every RGB565 value at both pixel positions, compare both layout banks to a second decoder, and cold boot three battery conditions. These are regressions for the current model. They cannot establish accuracy against physical hardware.
+The checks compare guest diagnostics against bitmap decoding, exercise every RGB565 value at both pixel positions, compare both layout banks to a second decoder, and cold boot three battery conditions. Normal mode sends the key sequence through the keypad registers and prints the final menu hash. Repeating the boots with the blue content images reproduced these 240 x 320 RGB frames.
+
+| Version | SHA-256 of Menu before the selection number appears |
+|---|---|
+| 03.50 | `ed13cd0b9e69e8a77b684d4f72154fb0f717c55ae54035117333a6ff6bc5ca10` |
+| 05.45 | `3ec1239c02602c6311682fcfa07e18594b6d314f16f450fe0525e4404bac0af9` |
+
+These are regressions for the current model. They cannot establish accuracy against physical hardware.
 
 For source builds use Windows x64 CPython 3.12 with Tcl/Tk, a virtual environment and Unicorn 2.1.4. The packager needs a new destination directory. It verifies the corresponding Unicorn source archive before bundling it.
 
@@ -48,7 +70,7 @@ For source builds use Windows x64 CPython 3.12 with Tcl/Tk, a virtual environmen
 python -m pip install unicorn==2.1.4
 python tools/rm362/window.py
 Invoke-WebRequest https://codeload.github.com/unicorn-engine/unicorn/tar.gz/refs/tags/2.1.4 -OutFile unicorn-2.1.4.tar.gz
-python tools/rm362/package.py build/RM362-Firmware-Workbench-v0.5.0 unicorn-2.1.4.tar.gz
+python tools/rm362/package.py build/RM362-Windows-0.6.0 unicorn-2.1.4.tar.gz
 ```
 
 ## References
