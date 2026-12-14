@@ -22,6 +22,7 @@ final class Screen extends View {
     private static final int WHITE=Color.WHITE, BLACK=Color.BLACK;
     private final Home a;
     private final MenuType type;
+    private final Paint pixelArt=new Paint();
     private final Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final LruCache<String,Bitmap> images=new LruCache<>(64);
     private int h,ink,bat,level;
@@ -58,6 +59,10 @@ final class Screen extends View {
     Screen(Home home) {
         super(home);
         a=home;
+        // Keep the 240 px glyphs and icons sharp on Android versions that
+        // force bilinear filtering on hardware accelerated bitmap draws.
+        pixelArt.setFilterBitmap(false);
+        setLayerType(LAYER_TYPE_SOFTWARE,null);
         type=new MenuType(home);
         setFocusableInTouchMode(true);
         setBackgroundColor(BLACK);
@@ -124,7 +129,7 @@ final class Screen extends View {
     }
     private void image(Canvas c,String path,int x,int y,int w,int height) {
         Bitmap b=load(path);
-        if (b!=null) c.drawBitmap(b,null,new Rect(x,y,x+w,y+height),null);
+        if (b!=null) c.drawBitmap(b,null,new Rect(x,y,x+w,y+height),pixelArt);
     }
     private void label(Canvas c,String s,int x,int y,int size,boolean bold,int color,int max,boolean centered) {
         label(c,s,x,y,size,bold,color,max,centered?Paint.Align.CENTER:Paint.Align.LEFT);
@@ -153,6 +158,13 @@ final class Screen extends View {
         dir="themes/"+theme+"/";
         ink=theme.startsWith("Green")||theme.startsWith("Purple")?BLACK:0xffcecfcf;
         Page page=a.page();
+        Page overlay=null;
+        if (page!=null && page.overlay) {
+            overlay=page;
+            java.util.Iterator<Page> it=a.pages.iterator();
+            it.next();
+            page=it.next();
+        }
         long elapsed=SystemClock.uptimeMillis()-openingTime;
         if (elapsed>=560 || page==null || !page.title.equals(openingTitle)) openingPage=null;
         if (openingPage!=null) page=openingPage;
@@ -167,17 +179,36 @@ final class Screen extends View {
                 image(c,dir+(page.main?"menu":"list")+".png",0,0,240,h);
                 status(c,false);
                 String title=page.panel!=null?page.panel.title():page.title;
-                if (page.main && columns(page)==3 && !labels()) title=page.rows.get(page.selected).label;
+                if (page.main && columns(page)==3 && !labels() && !page.title.equals("Organise"))
+                    title=page.rows.get(page.selected).label;
                 type.draw(c,title,MenuType.TITLE,2,40,204,ink,Paint.Align.LEFT);
-                if (!page.rows.isEmpty()) type.draw(c,Integer.toString(page.selected+1),MenuType.TITLE,238,40,32,ink,Paint.Align.RIGHT);
+                if (!page.rows.isEmpty()) type.draw(c,page.number!=null?page.number:Integer.toString(page.selected+1),
+                        MenuType.TITLE,238,40,32,ink,Paint.Align.RIGHT);
                 if (page.panel!=null) {
                     c.save(); c.translate(0,TOP); c.clipRect(0,0,240,h-TOP-KEYS);
                     page.panel.draw(c,240,h-TOP-KEYS); c.restore();
                 } else rows(c,page);
             }
+            if (overlay!=null) {
+                rect(c,0,0,240,h,0x99000000);
+                int y=h-KEYS-2-(overlay.question==null?78:129);
+                image(c,popupPath(),0,y,240,h-KEYS-2-y);
+                if (overlay.question!=null)
+                    type.draw(c,overlay.question,MenuType.ROW,10,y+29,220,BLACK,Paint.Align.LEFT);
+                else for (int i=0;i<overlay.rows.size();i++) {
+                    int top=y+5+i*34;
+                    if (i==overlay.selected) image(c,dir+"bar.png",3,top,220,34);
+                    type.draw(c,overlay.rows.get(i).label,MenuType.ROW,5,top+24,218,
+                            i==overlay.selected && ink!=BLACK?WHITE:ink,Paint.Align.LEFT);
+                }
+                page=overlay;
+            }
             String[] keys=page==null?(a.shortcut<0?new String[]{"Go to","Menu","Names"}:
                 new String[]{"","Open","Back"}):
-                page.panel!=null?page.panel.keys():new String[]{page.left,page.center,page.main?"Exit":"Back"};
+                page.panel!=null?page.panel.keys():new String[]{page.left,page.center,
+                        page.title.equals("Menu")?"Exit":page.right};
+            if (page!=null && page.markable)
+                keys[1]=page.rows.get(page.selected).icon.equals("art/227.png")?"Unmark":"Mark";
             boolean pale=page!=null && ink==BLACK;
             if (page==null) image(c,"art/808.png",0,h-KEYS,240,KEYS);
             for (int i=0;i<3;i++) {
@@ -208,9 +239,11 @@ final class Screen extends View {
     }
 
     int ink() { return ink; }
+    private String popupPath() {
+        return load(dir+"popup.png")==null?"themes/Blue Impressions/popup.png":dir+"popup.png";
+    }
     void popup(Canvas c,int y,int height) {
-        String path=load(dir+"popup.png")==null?"themes/Blue Impressions/popup.png":dir+"popup.png";
-        image(c,path,2,y,236,height);
+        image(c,popupPath(),2,y,236,height);
     }
     private String time() {
         return LocalTime.now().format(DateTimeFormatter.ofPattern(a.get("clock","24 h").equals("12 h")?"hh:mm":"HH:mm",Locale.US));
@@ -283,26 +316,22 @@ final class Screen extends View {
             for (int i=0;i<5;i++) image(c,"art/"+ids[i]+".png",6+i*46,y+6,43,43);
         }
     }
-    private boolean labels() { return a.get("view","Grid with labels").equals("Grid with labels"); }
-    private boolean single(Page page) { return page.main && a.get("view","").equals("Single"); }
-    int columns(Page page) { return page.main && !single(page) && !a.get("view","Grid with labels").equals("List")?3:1; }
+    private boolean labels() { return !a.get("view","").equals("Grid"); }
+    int columns(Page page) { return page.main && !a.get("view","Grid with labels").equals("List")?3:1; }
     private void rows(Canvas c,Page page) {
         int span=h-KEYS-2-LIST_TOP;
-        if (single(page)) {
-            // 0x16f7 relative to the full-width 0x93 viewport.
-            int top=LIST_TOP+(span-244)/2;
-            Row row=page.rows.get(page.selected);
-            image(c,row.icon,35,top+10,170,170);
-            label(c,row.label,120,top+184+24,21,true,ink,200,true);
-            label(c,"<",16,top+102,21,true,ink,20,true);
-            label(c,">",224,top+102,21,true,ink,20,true);
-            return;
-        }
         int n=page.rows.size(),cols=columns(page);
         boolean labelled=cols==3 && labels();
-        boolean profiles=page.title.equals("Profiles"), folders=page.title.equals("Applications");
-        boolean settings=page.title.equals("Settings"), web=page.title.equals("Web");
-        int rh=cols==3?span/(labelled?3:4):profiles?34:folders || settings || web || page.main?60:48;
+        boolean profiles=page.compact || page.title.equals("Profiles");
+        boolean folders=switch(page.title) {
+            case "Applications","Gallery","Games","Collection" -> true;
+            default -> false;
+        };
+        boolean large=switch(page.title) {
+            case "Settings","Web","Messaging","Contacts","All calls","Media","Organiser","Go to","Organise" -> true;
+            default -> page.main;
+        };
+        int rh=cols==3?span/(labelled?3:4):profiles?34:folders || large || page.main?60:48;
         int visible=span/rh;
         int line=page.selected/cols,total=(n+cols-1)/cols;
         page.first=Math.max(0,Math.min(Math.max(0,total-visible),Math.min(line,Math.max(page.first,line-visible+1))));
@@ -311,30 +340,40 @@ final class Screen extends View {
             boolean selected=i==page.selected;
             int top=LIST_TOP+(i/cols-page.first)*rh;
             int color=selected && (ink!=BLACK || cols==3)?WHITE:ink;
+            if (row.action==null) color=ink==BLACK?0x6f000000:0xff666666;
+            if (selected && page.moving) color=BLACK;
             if (cols==3) {
                 // 0x1281 / 0x13cf. Three 74-pixel cells leave two one-pixel gutters.
                 int x=i%3*74;
                 int y=top+(rh-(labelled?81:61))/2;
-                if (selected) image(c,dir+"grid.png",x,y,74,labelled?81:61);
-                image(c,row.icon,x,y,74,61);
+                if (selected && page.moving) rect(c,x,y,x+74,y+(labelled?81:61),0x80ffffff);
+                else if (selected) image(c,dir+"grid.png",x,y,74,labelled?81:61);
+                if (row.label.equals("Net monitor")) image(c,row.icon,x+15,y+9,43,43);
+                else image(c,row.icon,x,y,74,61);
                 if (labelled) type.draw(c,row.label.equals("Applications")?"Apps.":row.label,
                         MenuType.GRID,x+37,y+78,74,color,Paint.Align.CENTER);
                 continue;
             }
-            if (selected) image(c,dir+"bar.png",0,top,LIST_WIDTH,rh);
+            if (selected && page.moving) rect(c,0,top,LIST_WIDTH,top+rh,0x80ffffff);
+            else if (selected) image(c,dir+"bar.png",0,top,LIST_WIDTH,rh);
             if (profiles) { // 0x130f
-                type.draw(c,row.label,MenuType.ROW,2,top+23,220,color,Paint.Align.LEFT);
+                if (page.markable) image(c,row.icon,2,top+5,24,24);
+                type.draw(c,row.label,MenuType.ROW,page.markable?29:2,top+23,page.markable?193:220,color,Paint.Align.LEFT);
             } else if (folders) { // 0x17e3
-                image(c,row.icon,8,top+7,43,43);
-                type.draw(c,row.label,MenuType.ROW,60,top+24,162,color,Paint.Align.LEFT);
+                boolean suite=row.icon!=null && row.icon.startsWith("icons/");
+                if (suite) image(c,row.icon,6,top+4,48,48);
+                else image(c,row.icon,8,top+7,43,43);
+                type.draw(c,row.label,MenuType.ROW,60,top+24,suite?148:162,color,Paint.Align.LEFT);
+                if (suite) type.draw(c,"01-01-07",MenuType.DETAIL,60,top+50,92,color,Paint.Align.LEFT);
                 type.draw(c,row.detail,MenuType.DETAIL,222,top+50,164,color,Paint.Align.RIGHT);
-            } else if (settings || web) {
-                image(c,row.icon,2,top+8,43,43);
+            } else if (large) {
+                if (row.action==null) c.saveLayerAlpha(0,top,46,top+rh,70);
+                image(c,row.icon,1,top+8,43,43);
+                if (row.action==null) c.restore();
                 type.draw(c,row.label,MenuType.ROW,48,top+25,174,color,Paint.Align.LEFT);
-                type.draw(c,row.detail,MenuType.DETAIL,50,top+48,172,color,Paint.Align.LEFT);
-            } else if (page.main) { // 0x127e, fit the available grid artwork into the 46 x 60 slot
-                image(c,row.icon,1,top+12,43,35);
-                label(c,row.label,50,top+36,18,false,color,170,false);
+                if (page.title.equals("Organiser") || page.title.equals("Messaging"))
+                    type.draw(c,row.detail,MenuType.DETAIL,222,top+48,172,color,Paint.Align.RIGHT);
+                else type.draw(c,row.detail,MenuType.DETAIL,50,top+48,172,color,Paint.Align.LEFT);
             } else { // 0x1654 for icon and detail, with a single-line fallback
                 boolean icon=row.icon!=null && !row.icon.isEmpty();
                 int left=icon?47:7;
@@ -345,7 +384,7 @@ final class Screen extends View {
         }
         if (total>1) {
             // Even with three visible rows, the firmware reserves a fourth grid step.
-            int steps=cols==3?total+1:total;
+            int steps=cols==3?Math.max(4,total):total;
             int thumb=Math.max(12,span/steps), y=LIST_TOP+span*line/steps;
             if (ink==BLACK) {
                 rect(c,233,LIST_TOP,235,LIST_TOP+span,0x89000000);

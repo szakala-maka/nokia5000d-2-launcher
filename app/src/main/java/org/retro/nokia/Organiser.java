@@ -27,7 +27,7 @@ final class Organiser {
 
     void open() {
         ui.menu("Organiser", () -> {
-            ui.item("Alarm clock", this::alarm);
+            ui.item("Alarm clock", nextAlarm(), this::alarm);
             ui.item("Calendar", this::calendar);
             ui.item("To-do list", () -> new Entries(Kind.TASK, null).open());
             ui.item("Notes", () -> new Entries(Kind.NOTE, null).open());
@@ -35,6 +35,15 @@ final class Organiser {
             ui.item("Countdown timer", timers::countdown);
             ui.item("Stopwatch", timers::stopwatch);
         });
+    }
+
+    private String nextAlarm() {
+        android.app.AlarmManager manager=ui.activity().getSystemService(android.app.AlarmManager.class);
+        android.app.AlarmManager.AlarmClockInfo next=manager==null?null:manager.getNextAlarmClock();
+        if (next==null) return "Off";
+        Calendar alarm=Calendar.getInstance();
+        alarm.setTimeInMillis(next.getTriggerTime());
+        return OrgTimePicker.clock(alarm.get(Calendar.HOUR_OF_DAY)*60+alarm.get(Calendar.MINUTE));
     }
 
     void calendar() {

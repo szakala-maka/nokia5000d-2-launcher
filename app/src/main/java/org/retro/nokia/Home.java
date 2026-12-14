@@ -25,7 +25,10 @@ public final class Home extends Activity implements Ui {
         Panel panel;
         int selected, first;
         String left="", center="Select";
-        boolean main;
+        boolean main, overlay, moving, compact, markable;
+        java.util.function.IntPredicate handle;
+        String question, number;
+        String right="Back";
         Page(String name) { title=name; }
         void close() { if (panel!=null) panel.close(); }
     }
@@ -40,6 +43,12 @@ public final class Home extends Activity implements Ui {
     int shortcut=-1;
     private int rightKey=-1;
     private boolean held;
+    private Runnable pendingDigit;
+    private void cancelDigit() {
+        if (pendingDigit!=null) screen.removeCallbacks(pendingDigit);
+        pendingDigit=null;
+        if (page()!=null) page().number=null;
+    }
     private final Runnable holdRight=()->{
         held=true;
         Page p=page();
@@ -83,7 +92,7 @@ public final class Home extends Activity implements Ui {
         super.onWindowFocusChanged(focused);
         if (!focused && screen!=null) cancelRight();
     }
-    @Override protected void onPause() { cancelRight(); screen.pause(); super.onPause(); }
+    @Override protected void onPause() { cancelRight(); cancelDigit(); screen.pause(); super.onPause(); }
     @Override protected void onDestroy() {
         while (!pages.isEmpty()) pages.pop().close();
         menus.close();
@@ -122,12 +131,14 @@ public final class Home extends Activity implements Ui {
         Page p=page();
         if (p!=null && p.build!=null) {
             p.rows.clear();
+            p.left=""; p.center="Select"; p.options=null;
             p.build.run();
             p.selected=Math.max(0,Math.min(p.selected,p.rows.size()-1));
         }
         screen.invalidate();
     }
     public void home() {
+        cancelDigit();
         shortcut=-1;
         screen.wake(); screen.finishOpening();
         while (!pages.isEmpty()) pages.pop().close();
@@ -135,6 +146,7 @@ public final class Home extends Activity implements Ui {
     }
     public void back() {
         if (pages.isEmpty()) return;
+        cancelDigit();
         Page p=pages.pop();
         p.close();
         refresh();
@@ -249,6 +261,16 @@ public final class Home extends Activity implements Ui {
         if (screen.wake()) return true;
         screen.finishOpening();
         Page p=page();
+        if (pendingDigit!=null) {
+            if (k!=KEYCODE_SOFT_RIGHT && k!=KEYCODE_DPAD_CENTER) {
+                pendingDigit.run();
+                p=page();
+            } else {
+                cancelDigit();
+                if (k==KEYCODE_SOFT_RIGHT) { screen.invalidate(); return true; }
+            }
+        }
+        if (p!=null && p.handle!=null && p.handle.test(k)) { screen.invalidate(); return true; }
         if (p==null && shortcut>=0) {
             int index=shortcut;
             if (k==KEYCODE_DPAD_LEFT || k==KEYCODE_DPAD_RIGHT) {
@@ -290,9 +312,27 @@ public final class Home extends Activity implements Ui {
         else if (k==KEYCODE_SOFT_LEFT) { if (p.options!=null) p.options.run(); }
         else if (!p.rows.isEmpty()) {
             int n=p.rows.size(), step=screen.columns(p);
-            if (digit>0 && digit<=Math.min(9,n)) { p.selected=digit-1; k=KEYCODE_DPAD_CENTER; }
+            if (digit>0 && digit<=Math.min(9,n)) {
+                p.selected=digit-1;
+                if (p.main) {
+                    Page menu=p;
+                    p.number=digit+"...";
+                    pendingDigit=()->{
+                        cancelDigit();
+                        if (page()==menu) key(KEYCODE_DPAD_CENTER);
+                    };
+                    screen.postDelayed(pendingDigit,550);
+                    screen.invalidate();
+                    return true;
+                }
+                k=KEYCODE_DPAD_CENTER;
+            }
             switch(k) {
-                case KEYCODE_DPAD_CENTER: p.rows.get(p.selected).action.run(); break;
+                case KEYCODE_DPAD_CENTER:
+                    Runnable action=p.rows.get(p.selected).action;
+                    if (action!=null) action.run();
+                    else note("Not available");
+                    break;
                 case KEYCODE_DPAD_UP: p.selected=Math.floorMod(p.selected-step,n); break;
                 case KEYCODE_DPAD_DOWN: p.selected=(p.selected+step)%n; break;
                 case KEYCODE_DPAD_RIGHT: p.selected=(p.selected+1)%n; break;

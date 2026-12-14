@@ -14,6 +14,7 @@ interface Ui {
     void menu(String title, Runnable build);
     void item(String label, Runnable action);
     void item(String label, String detail, Runnable action);
+    default void disabled(String label) { item(label, null); }
     void icon(String path, String label, String detail, Runnable action);
     void soft(String left, Runnable options, String center);
     void refresh();

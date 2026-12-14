@@ -92,6 +92,9 @@ final class CommsDial implements Ui.Panel {
     private void options() {
         ui.menu("Options", () -> {
             ui.item("Call", () -> comms.call(number));
+            if (number.length()==1 && number.charAt(0)>='2' && number.charAt(0)<='9') {
+                ui.item("Speed dial " + number, () -> { ui.back(); comms.speedDial(number); });
+            }
             ui.item("Write message", () -> comms.write(number));
             ui.item("Save contact", () -> comms.saveContact(number));
             ui.item("Edit number", () -> { ui.back(); edit(); });

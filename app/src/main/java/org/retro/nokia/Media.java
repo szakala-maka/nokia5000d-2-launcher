@@ -18,10 +18,14 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 /** Gallery folders are views of user-selected documents, bundled files and voice clips. */
 final class Media {
@@ -29,11 +33,20 @@ final class Media {
     private static final String AUDIO = "audio/", IMAGE = "image/", VIDEO = "video/";
     final Ui ui;
     final Handler main = new Handler(Looper.getMainLooper());
+    private final IntSupplier selected;
+    private final Runnable themes;
+    private final Map<Uri, Long> sizes = new HashMap<>();
+    private final ExecutorService metadata = Executors.newSingleThreadExecutor();
+    private boolean checkingSizes;
     private ExecutorService worker;
     private NokiaMediaPanel active;
     private int selection;
 
-    Media(Ui ui) { this.ui = ui; }
+    Media(Ui ui, IntSupplier selected, Runnable themes) {
+        this.ui = ui;
+        this.selected = selected;
+        this.themes = themes;
+    }
 
     static final class Entry {
         final Uri uri;
@@ -55,19 +68,117 @@ final class Media {
             int dot = name.lastIndexOf('.');
             return (dot > 0 ? name.substring(0, dot) : name).replace('_', ' ');
         }
+
+        // The build packages predefmusic and predeftones in the same asset directory.
+        boolean bundledSong() {
+            return asset() != null && (name.equals("Com voc.aac") || name.equals("O sol.aac")
+                    || name.equals("Tropical.aac"));
+        }
     }
 
     void gallery() {
+        refreshSizes();
         ui.menu("Gallery", () -> {
-            ui.item("Images", () -> documents("Images", IMAGE));
-            ui.item("Video clips", () -> documents("Video clips", VIDEO));
-            ui.item("Music files", () -> documents("Music files", AUDIO));
-            ui.item("Tones", this::tones);
-            ui.item("Graphics", "Wallpapers, clip art and frames", this::pictures);
-            ui.item("Recordings", this::recordings);
-            ui.item("My files", "Browse phone and cloud storage", () -> documents("My files", ""));
-            ui.soft("Browse", () -> pick(""), "Open");
+            List<Entry> files = library("");
+            // RM-362 EJ 03.50 reports allocated space, including the small download bookmarks.
+            Folder[] folders = {
+                new Folder("Images", () -> folderSize(files, IMAGE, 0),
+                        () -> count(library(IMAGE)), () -> documents("Images", IMAGE)),
+                new Folder("Video clips", () -> folderSize(files, VIDEO, 1),
+                        () -> count(library(VIDEO)), () -> documents("Video clips", VIDEO)),
+                new Folder("Music files", () -> folderSize(files, AUDIO, 420),
+                        () -> count(songs()), () -> documents("Music files", AUDIO)),
+                new Folder("Themes", () -> "1.1 MB",
+                        () -> "Active: " + ui.prefs().getString("theme", "Blue Impressions"), themes),
+                new Folder("Graphics", () -> "442 kB", () -> count(bundled("pictures", IMAGE)), this::pictures),
+                new Folder("Tones", () -> "1.1 MB", () -> count(toneFiles()), this::tones),
+                new Folder("Recordings", () -> folderSize(clips(), AUDIO, 0), () -> count(clips()), this::recordings),
+                new Folder("Received files", () -> folderSize(files, "", 0),
+                        () -> count(files) + "\nIncludes all files added with Browse.", () -> documents("Received files", ""))
+            };
+            for (Folder folder : folders)
+                ui.icon("art/250.png", folder.name, folder.size.get(), folder.open);
+            ui.soft("Options", () -> folderOptions(folders[selected.getAsInt()]), "Open");
         });
+    }
+
+    private static final class Folder {
+        final String name;
+        final Supplier<String> size, contents;
+        final Runnable open;
+
+        Folder(String name, Supplier<String> size, Supplier<String> contents, Runnable open) {
+            this.name = name;
+            this.size = size;
+            this.contents = contents;
+            this.open = open;
+        }
+    }
+
+    private void folderOptions(Folder folder) {
+        ui.menu("Options", () -> {
+            ui.item("Open", () -> { ui.back(); folder.open.run(); });
+            ui.item("Details", () -> {
+                ui.back();
+                ui.info("Details", folder.name + "\nSize: " + folder.size.get() + "\n" + folder.contents.get());
+            });
+            ui.item("Browse files", () -> { ui.back(); pick(""); });
+        });
+    }
+
+    // Keep the existing three-field library format. Recheck providers when Gallery is opened,
+    // since an external editor can change a file and cloud providers may not report a length.
+    private void refreshSizes() {
+        List<Entry> files = library("");
+        if (files.isEmpty() || checkingSizes) return;
+        checkingSizes = true;
+        sizes.clear();
+        ContentResolver resolver = ui.activity().getContentResolver();
+        // A slow cloud provider must not block opening a song or picture.
+        metadata.execute(() -> {
+            Map<Uri, Long> updated = new HashMap<>();
+            for (Entry file : files) {
+                if (Thread.currentThread().isInterrupted()) return;
+                long bytes = -1;
+                try (Cursor cursor = resolver.query(file.uri, new String[]{OpenableColumns.SIZE},
+                        null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) bytes = readSize(cursor);
+                } catch (RuntimeException ignored) { }
+                updated.put(file.uri, bytes);
+            }
+            main.post(() -> {
+                checkingSizes = false;
+                if (metadata.isShutdown() || ui.activity().isDestroyed()) return;
+                // A new pick can supply more recent metadata while this scan is running.
+                updated.forEach(sizes::putIfAbsent);
+                ui.refresh();
+            });
+        });
+    }
+
+    private static long readSize(Cursor cursor) {
+        int col = cursor.getColumnIndex(OpenableColumns.SIZE);
+        return col < 0 || cursor.isNull(col) ? -1 : cursor.getLong(col);
+    }
+
+    private String folderSize(List<Entry> files, String type, long installedKb) {
+        long sectors = installedKb * 2;
+        for (Entry file : files) {
+            if (!file.type.startsWith(type)) continue;
+            Long bytes = "file".equals(file.uri.getScheme()) ? Long.valueOf(new File(file.uri.getPath()).length())
+                    : sizes.get(file.uri);
+            if (bytes == null) return "...";
+            if (bytes < 0) return "Unknown";
+            sectors += (bytes + 511) / 512;
+        }
+        return size((sectors + 1) / 2);
+    }
+
+    private static String size(long kb) {
+        if (kb < 10) return kb + ".0 kB";
+        if (kb < 1024) return kb + " kB";
+        if (kb < 1024 * 1024) return String.format(Locale.ROOT, "%.1f MB", kb / 1024.0);
+        return String.format(Locale.ROOT, "%.1f GB", kb / 1048576.0);
     }
 
     void media() {
@@ -116,7 +227,7 @@ final class Media {
 
     void player() {
         ui.menu("Music player", () -> {
-            List<Entry> songs = library(AUDIO);
+            List<Entry> songs = songs();
             if (!songs.isEmpty()) ui.icon("art/312.png", "Play all", "", () -> open(songs, 0));
             ui.icon("art/344.png", "All songs", count(songs), () -> documents("All songs", AUDIO));
             ui.item("Tones", this::tones);
@@ -139,25 +250,55 @@ final class Media {
 
     private File recordingDir() { return new File(ui.activity().getFilesDir(), "recordings"); }
 
+    private List<Entry> clips() {
+        File[] files = recordingDir().listFiles((dir, name) -> name.endsWith(".m4a"));
+        List<Entry> clips = new ArrayList<>();
+        if (files != null) {
+            Arrays.sort(files, Comparator.comparing(File::getName).reversed());
+            for (File file : files) clips.add(new Entry(Uri.fromFile(file), file.getName(), "audio/mp4"));
+        }
+        return clips;
+    }
+
     private void recordings() {
         ui.menu("Recordings", () -> {
-            File[] files = recordingDir().listFiles((dir, name) -> name.endsWith(".m4a"));
-            List<Entry> clips = new ArrayList<>();
-            if (files != null) {
-                Arrays.sort(files, Comparator.comparing(File::getName).reversed());
-                for (File file : files) clips.add(new Entry(Uri.fromFile(file), file.getName(), "audio/mp4"));
-            }
+            List<Entry> clips = clips();
             if (clips.isEmpty()) {
                 ui.icon("art/337.png", "Record new clip", "No recordings", this::record);
                 ui.soft("", null, "Record");
             } else {
                 rows(clips);
-                ui.soft("Delete", () -> remove(clips, true), "Play");
+                ui.soft("Delete", () -> remove(clips.get(selected.getAsInt()), true), "Play");
             }
         });
     }
 
-    private void tones() { assets("Tones", bundled("tones", AUDIO), AUDIO); }
+    private List<Entry> songs() {
+        List<Entry> songs = library(AUDIO);
+        for (Entry file : bundled("tones", AUDIO)) if (file.bundledSong()) songs.add(file);
+        return songs;
+    }
+
+    private List<Entry> toneFiles() {
+        List<Entry> files = bundled("tones", AUDIO);
+        files.removeIf(Entry::bundledSong);
+        return files;
+    }
+
+    private void tones() {
+        List<Entry> ringing = new ArrayList<>(), alerts = new ArrayList<>(), other = new ArrayList<>();
+        for (Entry item : toneFiles()) {
+            if (item.name.startsWith("Clock alert ") || item.name.startsWith("Message ")) alerts.add(item);
+            else if (item.name.endsWith(".aac")) ringing.add(item);
+            else other.add(item);
+        }
+        ui.menu("Tones", () -> {
+            assetFolder("Ringing tones", ringing, AUDIO);
+            assetFolder("Alert tones", alerts, AUDIO);
+            assetFolder("Other tones", other, AUDIO);
+            ui.soft("Browse", () -> pick(AUDIO), "Open");
+        });
+    }
 
     private void pictures() {
         List<Entry> wallpapers = new ArrayList<>(), clips = new ArrayList<>(), frames = new ArrayList<>();
@@ -168,16 +309,16 @@ final class Media {
             else wallpapers.add(item);
         }
         ui.menu("Graphics", () -> {
-            pictureFolder("Wallpapers", wallpapers);
-            pictureFolder("Clip art", clips);
-            pictureFolder("Frames", frames);
-            ui.icon("art/250.png", "Browse images", "", () -> pick(IMAGE));
+            assetFolder("Wallpapers", wallpapers, IMAGE);
+            assetFolder("Clip art", clips, IMAGE);
+            assetFolder("Frames", frames, IMAGE);
+            ui.soft("Browse", () -> pick(IMAGE), "Open");
         });
     }
 
-    private void pictureFolder(String title, List<Entry> items) {
+    private void assetFolder(String title, List<Entry> items, String type) {
         if (!items.isEmpty())
-            ui.icon(items.get(0).asset(), title, count(items), () -> assets(title, items, IMAGE));
+            ui.icon("art/250.png", title, count(items), () -> assets(title, items, type));
     }
 
     private List<Entry> bundled(String dir, String type) {
@@ -212,11 +353,22 @@ final class Media {
 
     private void documents(String title, String type) {
         ui.menu(title, () -> {
-            List<Entry> items = library(type);
-            ui.icon("art/250.png", "Browse files", "", () -> pick(type));
+            List<Entry> items = AUDIO.equals(type) ? songs() : library(type);
+            if (items.isEmpty()) {
+                ui.icon("art/250.png", "Browse files", "", () -> pick(type));
+                ui.soft("", null, "Open");
+                return;
+            }
             rows(items);
-            if (items.isEmpty()) ui.soft("", null, "Open");
-            else ui.soft("Remove", () -> remove(items, false), "Open");
+            String action = AUDIO.equals(type) ? "Play" : IMAGE.equals(type) ? "View" : "Open";
+            ui.soft("Options", () -> {
+                Entry item = items.get(selected.getAsInt());
+                ui.menu("Options", () -> {
+                    ui.item("Browse files", () -> { ui.back(); pick(type); });
+                    if (item.asset() == null)
+                        ui.item("Remove from list", () -> { ui.back(); remove(item, false); });
+                });
+            }, action);
         });
     }
 
@@ -231,26 +383,23 @@ final class Media {
         }
     }
 
-    private void remove(List<Entry> files, boolean recording) {
-        ui.menu(recording ? "Delete recording" : "Remove from list", () -> {
-            for (Entry file : files) {
-                String question = recording ? "Delete " + file.name + "?" : "Remove " + file.name + " from Gallery?";
-                ui.item(file.name, () -> ui.confirm(question, () -> {
-                    if (recording) {
-                        if (!new File(file.uri.getPath()).delete()) {
-                            ui.note("Could not delete recording");
-                            return;
-                        }
-                    } else {
-                        List<Entry> all = library("");
-                        all.removeIf(entry -> file.uri.equals(entry.uri));
-                        save(all);
-                        // The wallpaper or another launcher feature may still use the same read grant.
-                    }
-                    ui.back();
-                    ui.note(recording ? "Deleted" : "Removed from list");
-                }));
+    private void remove(Entry file, boolean recording) {
+        String question = recording ? "Delete " + file.name + "?" : "Remove " + file.name + " from Gallery?";
+        ui.confirm(question, () -> {
+            if (recording) {
+                if (!new File(file.uri.getPath()).delete()) {
+                    ui.note("Could not delete recording");
+                    return;
+                }
+            } else {
+                List<Entry> all = library("");
+                all.removeIf(entry -> file.uri.equals(entry.uri));
+                save(all);
+                sizes.remove(file.uri);
+                // The wallpaper or another launcher feature may still use the same read grant.
             }
+            ui.refresh();
+            ui.note(recording ? "Deleted" : "Removed from list");
         });
     }
 
@@ -289,9 +438,13 @@ final class Media {
                 } catch (SecurityException | IllegalArgumentException ignored) { }
                 String name = null;
                 String mime = null;
-                try (Cursor cursor = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME},
-                        null, null, null)) {
-                    if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0);
+                long bytes = -1;
+                try (Cursor cursor = resolver.query(uri, null, null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int col = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                        if (col >= 0) name = cursor.getString(col);
+                        bytes = readSize(cursor);
+                    }
                 } catch (RuntimeException ignored) { }
                 try { mime = resolver.getType(uri); } catch (RuntimeException ignored) { }
                 if (name == null || name.isEmpty()) name = "File";
@@ -301,12 +454,16 @@ final class Media {
                 }
                 Entry item = new Entry(uri, name, mime == null ? (type.isEmpty() ? "*/*" : type + "*") : mime);
                 boolean persist = retained;
+                long length = bytes;
                 main.post(() -> {
                     if (token != selection || ui.activity().isFinishing() || ui.activity().isDestroyed()) return;
                     List<Entry> all = library("");
                     all.removeIf(existing -> existing.uri.equals(uri));
                     all.add(0, item);
-                    if (persist) save(all);
+                    if (persist) {
+                        sizes.put(uri, length);
+                        save(all);
+                    }
                     ui.refresh();
                     open(all, 0);
                     if (!persist) ui.note("Temporary file access");
@@ -350,6 +507,7 @@ final class Media {
     void close() {
         selection++;
         if (active != null) active.close();
+        metadata.shutdownNow();
         if (worker != null) worker.shutdownNow();
     }
 }

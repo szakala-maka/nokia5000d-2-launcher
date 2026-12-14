@@ -61,7 +61,7 @@ Comparing the ordered bounds of all zones in bank 0 gives the following unique m
 | `0x1654` | `0x11A0`, `0x119A`, `0x119D` | (2, 2, 43, 43), (47, 0, 177, 28), (47, 28, 177, 20) | Icon, title and detail in other lists |
 | `0xA14` | `0xD9B`, `0xD9E` | (2, 176, 236, 114), (10, 182, 220, 102) | Folder opening popup and interior |
 
-All nine grid images measure 74 × 61. A booted 03.50 capture places three columns at x = 0, 74 and 148. Earlier estimates used 75-pixel intervals. It places labelled rows at y = 48, 129 and 210, and uses a 61-pixel step without labels. The guest grid scroll thumb has a 61-pixel height. The blue highlight itself measures 74 × 80. The Single view pairing and popup assignments remain inferred. Font sizes, baselines, status artwork, scrolling behavior and animation timing remain reconstructions. Android expands the content area on taller displays and keeps keypad navigation. The app uses fixed coordinates and requires no MCU or Unicorn at runtime.
+All nine grid images measure 74 × 61. A booted 03.50 capture places three columns at x = 0, 74 and 148. Earlier estimates used 75-pixel intervals. It places labelled rows at y = 48, 129 and 210, and uses a 61-pixel step without labels. The guest grid scroll thumb has a 61-pixel height. The blue highlight itself measures 74 × 80. The 03.50 Main menu view list offers List, Grid and Grid with labels. The Single artwork remains in the extracted resources. Font sizes, baselines, status artwork, scrolling behavior and animation timing remain reconstructions. Android expands the content area on taller displays and keeps keypad navigation. The app uses fixed coordinates and requires no MCU or Unicorn at runtime.
 
 
 ## Normal boot observations
@@ -78,3 +78,27 @@ The Android captures use a 480 by 640 test device. Its clock, operator, signal a
 The [03.50 captures](firmware.md#captures-from-cold-boot) show the original grid with Apps. abbreviated, a centred Gallery selection, and a 60-pixel Settings list. Profiles has 34-pixel rows. Its right softkey returns to Settings. In Applications the label starts near x = 60. The handset displays 685 kB and 677 kB for its original suites. The native launcher uses those historical size labels.
 
 The menu font sheet is built by running `python tools/menu_fonts.py` after `tools/earlier.py`. It rasterizes monochrome ASCII from the original fonts at logical display resolution. The inferred sizes use CNDS 16 for grid text, STSB 20 for titles and outer softkeys, STSB 24 for the centre key and RGLR 24 for large list entries. The app lays out live strings and falls back to native Android type for other characters.
+
+
+## Keypad comparisons in 0.7.0
+
+Each pair shows the **booted 03.50 EJ LCD on the left** and **Android on the right**. The emulator ran Blue Impressions with no SIM. The Android test device used its own clock and telephony state. Android screenshots were reduced from 480 by 640 to LCD size using nearest-neighbour sampling. The colours, font metrics and status indicators still differ.
+
+| Menu | Original and Android |
+|---|---|
+| Messaging | ![Messaging comparison](screens/compare-messaging.png) |
+| Contacts | ![Contacts comparison](screens/compare-contacts.png) |
+| Log | ![Log comparison](screens/compare-log.png) |
+| Gallery | ![Gallery comparison](screens/compare-gallery.png) |
+| Last Gallery folder | ![Last Gallery folder comparison](screens/compare-gallery-end.png) |
+| Media | ![Media comparison](screens/compare-media.png) |
+| Organiser | ![Organiser comparison](screens/compare-organiser.png) |
+| Games | ![Games comparison](screens/compare-games.png) |
+| Collection | ![Collection comparison](screens/compare-collection.png) |
+| Go to | ![Go to comparison](screens/compare-goto.png) |
+| Main menu view | ![Main menu view comparison](screens/compare-views.png) |
+| List view | ![List view comparison](screens/compare-menu-list.png) |
+
+To repeat the comparison, boot the blue 03.50 update following [the workbench guide](firmware.md). Press Enter at standby, use arrows to highlight each item, then Enter to select it. Press F2 to return. In Gallery press Up from the first row to reach Received files. In Applications open each folder. Open Go to with F1 from standby. In Menu press F1, Enter to see the three views, then Up twice and Enter for List. On a dedicated Android test device run `tools/smoke.py SERIAL` and `tools/menu_smoke.py SERIAL` with the default layout. The latter briefly edits the menu and restores it. Screenshots are saved in `build/screens`.
+
+The firmware's first nine entries occupy the labelled grid. The guest exposed Net monitor at position ten after scrolling. Availability on a production handset is unverified. The Android counterpart is optional and limited to operator and data totals. Go to offers a subset of the firmware shortcut catalogue. Historical dates and sizes in Games and Collection describe the original installation.

@@ -4,7 +4,9 @@ from PIL import ImageChops
 
 def body(image):
     w,h=image.size
-    return image.crop((0,int(w*.10),w,h))
+    # Standby clock digits extend down to the 27th LCD row. Ignore the
+    # live indicators when comparing screens across a minute boundary.
+    return image.crop((0,round(w*28/240),w,h))
 
 def same(a,b):
     return not ImageChops.difference(body(a),body(b)).getbbox()
@@ -54,9 +56,9 @@ press('BACK',1,1)
 shot('key-alarm')
 press('BACK','BACK',6)
 shot('key-countdown')
-press('BACK','BACK',5,4,1)
+press('BACK','BACK',5,6,1,1)
 shot('key-player',2)
-press('BACK','BACK','BACK',8,2,1,1,1,'POUND',4,'STAR',5,'ENTER')
+press('BACK','BACK','BACK','BACK',8,2,2,1,1,'POUND',4,'STAR',5,'ENTER')
 shot('key-conversion')
 assert b'.Home' in adb('shell','dumpsys window | grep mCurrentFocus')
 print('Keypad regressions passed. Inspect app panels in build/screens.')

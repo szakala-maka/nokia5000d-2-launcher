@@ -119,7 +119,7 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
                 mp.setOnCompletionListener(p -> {
                     if (p != player || !playing) return;
                     // A preview of one ringtone or voice memo stops at its end.
-                    boolean song = "content".equals(entry.uri.getScheme());
+                    boolean song = entry.bundledSong() || "content".equals(entry.uri.getScheme());
                     if (repeat == 1 || (song && index + 1 < queue.size())) load(index + 1);
                     else {
                         playing = false;

@@ -16,6 +16,7 @@ final class MenuType {
 
     MenuType(Home home) {
         this.home=home;
+        paint.setFilterBitmap(false);
         try (InputStream stream=home.getAssets().open("font/menu.png")) {
             glyphs=BitmapFactory.decodeStream(stream);
         } catch (IOException e) { throw new IllegalStateException(e); }

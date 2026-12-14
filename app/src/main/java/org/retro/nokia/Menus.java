@@ -18,12 +18,13 @@ final class Menus {
     private static final String[] THEMES={"Blue Impressions","Green Impressions","Purple Impressions",
         "Electro equalizer","Tinted rhythm","White impressions","Equalizer","Lights","Neon Grid"};
     private static final int[] GRID={732,736,722,742,724,728,734,730,740};
-    private static final String[] SINGLE={"MESSAGING","PHONEBOOK","CALLS","SETTINGS","GALLERY",
-        "MEDIA","ORGANIZER","APPLICATIONS","SERVICE"};
+    private static final int[] LIST={426,317,432,323,413,435,434,414,354};
+    private final MenuEditor editor;
 
     Menus(Home home) {
         a=home;
-        comms=new Comms(a); media=new Media(a); org=new Organiser(a);
+        comms=new Comms(a); media=new Media(a,()->a.page().selected,this::themes); org=new Organiser(a);
+        editor=new MenuEditor(a);
         actions.put("Messaging",comms::messaging);
         actions.put("Contacts",comms::contacts);
         actions.put("Log",comms::log);
@@ -34,50 +35,79 @@ final class Menus {
         actions.put("Applications",this::applications);
         actions.put("Web",this::web);
         shortcuts.put("Alarm clock",org::alarm);
-        shortcuts.put("Inbox",comms::inbox);
+        shortcuts.put("Message inbox",comms::inbox);
         shortcuts.put("Camera",media::camera);
         shortcuts.put("Radio",media::radio);
-        shortcuts.put("Bluetooth",()->system(Settings.ACTION_BLUETOOTH_SETTINGS));
+        shortcuts.put("Bluetooth menu",()->system(Settings.ACTION_BLUETOOTH_SETTINGS));
         shortcuts.put("Gallery",media::gallery);
         shortcuts.put("Create message",comms::compose);
         shortcuts.put("Create e-mail",()->a.launch(new Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:"))));
         shortcuts.put("Voice recorder",media::recorder);
         shortcuts.put("Music player",media::player);
+        shortcuts.put("Add new",()->comms.saveContact(""));
+        shortcuts.put("Application list",this::apps);
+        shortcuts.put("Applications",this::applications);
+        shortcuts.put("Calculator",org::calculator);
+        shortcuts.put("Calendar",org::calendar);
+        shortcuts.put("Contacts",comms::contacts);
+        shortcuts.put("Enter number",()->comms.dial(""));
+        shortcuts.put("Games",this::games);
+        shortcuts.put("Log",comms::log);
+        shortcuts.put("Messaging",comms::messaging);
+        shortcuts.put("Profiles",this::profiles);
+        shortcuts.put("Settings",this::settings);
+        shortcuts.put("Themes",this::themes);
+        shortcuts.put("Web",this::web);
     }
 
     void close() { org.close(); media.close(); comms.close(); }
     void main() {
         a.menu("Menu",()->{
             a.page().main=true;
-            int i=0;
-            for (Map.Entry<String,Runnable> e:actions.entrySet()) {
-                String image=a.get("view","").equals("Single")?"single/"+SINGLE[i]+".png":path(GRID[i]);
-                a.icon(image,e.getKey(),"",e.getValue());
-                i++;
+            List<String> original=new ArrayList<>(actions.keySet());
+            if (a.get("netMonitor","Off").equals("On")) original.add("Net monitor");
+            for (String name:editor.order("mainOrder",original)) {
+                int i=original.indexOf(name);
+                if (i==GRID.length) a.icon(path(316),name,"",this::network);
+                else a.icon(path((a.get("view","").equals("List")?LIST:GRID)[i]),name,"",actions.get(name));
             }
             a.soft("Options",this::options,"Select");
         });
         a.page().selected=4;
+        Home.Page main=a.page();
+        main.number="...";
+        a.screen.postDelayed(()->{ if ("...".equals(main.number)) { main.number=null; a.screen.invalidate(); } },650);
     }
     void shortcut(int index) {
         Runnable[] keys={org::calendar,comms::compose,media::player,media::camera,this::apps};
         keys[index].run();
     }
     private void options() {
-        a.menu("Options",()->{
-            a.item("Main menu view",this::views);
-            a.item("Go to",this::goTo);
-            a.item("Android apps",this::apps);
-            a.item("Default home app",()->system(Settings.ACTION_HOME_SETTINGS));
-        });
+        editor.options("Main menu view",this::views,"Organise",()->editor.organise("mainOrder"));
     }
-    private void views() { choose("Main menu view","view","Grid with labels","Grid","List","Single"); }
+    private void views() {
+        List<String> choices=Arrays.asList("List","Grid","Grid with labels");
+        a.menu("Main menu view",()->{
+            a.page().compact=true;
+            for (String name:choices) a.item(name,()->{a.save("view",name);a.back();});
+        });
+        int index=choices.indexOf(a.get("view","Grid with labels"));
+        a.page().selected=index<0?2:index;
+    }
     void goTo() {
         a.menu("Go to",()->{
-            shortcuts.forEach(a::item);
-            a.item("Enter number",()->comms.dial(""));
-            a.item("Android apps",this::apps);
-            a.soft("Apps",this::apps,"Select");
+            for (String label:editor.shortcuts(shortcuts.keySet())) {
+                String icon=switch(label) {
+                    case "Create message" -> path(415);
+                    case "Create e-mail" -> path(553);
+                    case "Application list" -> path(414);
+                    default -> art(label);
+                };
+                a.icon(icon,label,"",shortcuts.get(label));
+            }
+            a.page().right="Exit";
+            a.soft("Options",()->editor.options("Select options",()->editor.mark(shortcuts.keySet()),
+                    "Organise",()->editor.organise("goOrder")),"Select");
         });
     }
 
@@ -119,24 +149,31 @@ final class Menus {
     }
     private void games() {
         a.menu("Games",()->{
-            game("Backgammon II","gammon");
-            game("City Bloxx","bloxx");
-            game("Snake III","snake");
+            suiteOptions();
+            game("Backgammon II","gammon","265 kB");
+            game("City Bloxx","bloxx","177 kB");
+            game("Snake III","snake","244 kB");
         });
     }
-    private void game(String title,String id) {
-        midlet(title,()->a.launch(new Intent(a,org.retro.nokia.jme.JmeActivity.class).putExtra("app",id)));
+    private void game(String title,String id,String size) {
+        a.icon("icons/"+title+".png",title,size,()->a.launch(new Intent(a,org.retro.nokia.jme.JmeActivity.class).putExtra("app",id)));
+    }
+    private void suiteOptions() {
+        a.icon(path(268),"Nokia.com","",()->browse("www.nokia.com"));
+        a.soft("Options",()->{
+            Home.Row row=a.page().rows.get(a.page().selected);
+            editor.options("Open",row.action,"Details",()->a.info(row.label,
+                    row.detail.isEmpty()?"www.nokia.com":"01-01-07\n"+row.detail));
+        },"Select");
     }
     private void collection() {
         a.menu("Collection",()->{
-            midlet("Converter",()->new Converter(a).open());
-            midlet("Download!",()->a.launch(new Intent(Intent.ACTION_VIEW,Uri.parse("market://apps"))));
-            midlet("Opera Mini",this::web);
-            midlet("Calculator",org::calculator);
-            a.item("Android apps",this::apps);
+            suiteOptions();
+            a.icon("icons/Converter.png","Converter","87.0 kB",()->new Converter(a).open());
+            a.icon("icons/Download!.png","Download!","387 kB",()->a.launch(new Intent(Intent.ACTION_VIEW,Uri.parse("market://apps"))));
+            a.icon("icons/Opera Mini.png","Opera Mini","203 kB",this::web);
         });
     }
-    private void midlet(String name,Runnable action) { a.icon("icons/"+name+".png",name,"",action); }
     private void web() {
         a.menu("Web",()->{
             a.icon(path(314),"Nokia.com","",()->browse("www.nokia.com"));
@@ -184,11 +221,40 @@ final class Menus {
             a.item("Tones",()->system(Settings.ACTION_SOUND_SETTINGS));
             a.item("Display",this::display);
             a.item("Date and time",()->system(Settings.ACTION_DATE_SETTINGS));
-            a.item("My shortcuts",this::goTo);
+            a.item("My shortcuts",()->editor.mark(shortcuts.keySet()));
+            a.icon(path(616),"Sync and backup","",()->a.menu("Sync and backup",()->{
+                a.item("Synchronise all",()->system(Settings.ACTION_SYNC_SETTINGS));
+                a.item("Backup",()->system("android.settings.BACKUP_SETTINGS"));
+            }));
             a.item("Connectivity",this::connectivity);
             a.item("Call",()->system("android.telecom.action.SHOW_CALL_SETTINGS"));
-            a.item("Phone",()->system(Settings.ACTION_SETTINGS));
+            a.item("Phone",this::phone);
+            a.icon(path(301),"Enhancements","",()->system(Settings.ACTION_SOUND_SETTINGS));
+            a.icon(path(323),"Configuration","",()->system(Settings.ACTION_WIRELESS_SETTINGS));
             a.item("Security",()->system(Settings.ACTION_SECURITY_SETTINGS));
+            a.icon(path(302),"Rest. factory sett.","",()->a.confirm("Reset launcher settings?",this::resetSettings));
+        });
+    }
+    private void resetSettings() {
+        SharedPreferences.Editor change=a.prefs().edit();
+        for (String key:new String[]{"mainOrder","goOrder","goSelected","theme","profile","view","netMonitor",
+                "active","date","clock","operator","wall","url"}) change.remove(key);
+        change.apply();
+        a.home(); a.note("Settings restored");
+    }
+    private void network() {
+        android.telephony.TelephonyManager tm=a.getSystemService(android.telephony.TelephonyManager.class);
+        String operator=tm==null?"":tm.getNetworkOperatorName();
+        a.info("Net monitor",(operator.isEmpty()?"No service":operator)+"\n"+
+                (tm==null?"":tm.getNetworkOperator())+"\nMobile data\n"+
+                android.text.format.Formatter.formatFileSize(a,Math.max(0,android.net.TrafficStats.getMobileRxBytes()))+
+                " received\n"+android.text.format.Formatter.formatFileSize(a,Math.max(0,android.net.TrafficStats.getMobileTxBytes()))+
+                " sent since boot");
+    }
+    private void phone() {
+        a.menu("Phone",()->{
+            a.item("Net monitor",a.get("netMonitor","Off"),()->choose("Net monitor","netMonitor","Off","On"));
+            a.item("Android settings",()->system(Settings.ACTION_SETTINGS));
             a.item("Default home app",()->system(Settings.ACTION_HOME_SETTINGS));
             a.item("Android apps",this::apps);
             a.item("Phone details",()->a.info("Nokia 5000d-2","V 03.50 EJ\n11-04-08\nRM-362\n\nNative Android launcher with additional V 05.45 themes and media"));
@@ -266,9 +332,11 @@ final class Menus {
             case "Countdown timer" -> 294; case "Create message" -> 295; case "Date and time" -> 296;
             case "Display","Brightness" -> 299; case "Create e-mail" -> 300; case "Go to address" -> 303;
             case "Home","Default home app" -> 306; case "Inbox" -> 308; case "Music player" -> 312;
-            case "Phone","Phone details" -> 316; case "Names","Contacts","Add new" -> 317;
+            case "Phone","Phone details" -> 316; case "Names","Contacts" -> 317; case "Add new" -> 624;
+            case "Message inbox" -> 308; case "Bluetooth menu" -> 411; case "Applications" -> 414;
+            case "Log" -> 432; case "Messaging" -> 426; case "Web" -> 354;
             case "Profiles" -> 319; case "Radio" -> 320; case "Security" -> 321; case "Settings" -> 323;
-            case "My shortcuts","Go to" -> 324; case "Notes","Templates" -> 326; case "Sent items" -> 327;
+            case "My shortcuts","Go to" -> 324; case "Notes" -> 264; case "Templates" -> 326; case "Sent items" -> 327;
             case "Stopwatch" -> 331; case "Themes" -> 333; case "To-do list" -> 334; case "Tones" -> 335;
             case "Voice recorder","Recordings" -> 337; case "Collection","Games" -> 340;
             case "Graphics","Wallpaper" -> 341; case "Images" -> 342; case "Music files" -> 344;

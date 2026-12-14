@@ -9,7 +9,8 @@ def foreground():
 for n,name in enumerate(['gammon','bloxx','snake'],1):
     adb('shell','am force-stop org.retro.nokia; am start -W -n org.retro.nokia/.Home; sleep 2')
     assert '.Home' in foreground()
-    keys('23','KEYCODE_8','KEYCODE_1','KEYCODE_'+str(n))
+    # The first row of the original Games folder is a Nokia.com bookmark.
+    keys('23','KEYCODE_8','KEYCODE_1','KEYCODE_'+str(n+1))
     time.sleep(3)
     focus=foreground()
     print(name,focus,flush=True)
