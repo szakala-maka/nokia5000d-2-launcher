@@ -19,8 +19,12 @@ import android.provider.ContactsContract.Groups;
 import android.provider.Telephony.Sms;
 import android.text.InputType;
 
-import java.text.DateFormat;
-import java.util.Date;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import java.util.HashMap;
+import static org.retro.nokia.Ui.Layout;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -51,8 +55,13 @@ final class CommsBrowser {
         return cursor.isNull(index) ? "" : cursor.getString(index);
     }
 
-    private static String date(long millis) {
-        return DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(millis));
+    private String date(long millis) {
+        var time=Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault());
+        var prefs=ui.prefs();
+        String day=DisplaySettings.formatDate(time.toLocalDate(),prefs.getString("display.order","DD MM YYYY"),
+                prefs.getString("display.separator","-"),false);
+        String pattern="12 h".equals(prefs.getString("clock","24 h"))?"hh:mm a":"HH:mm";
+        return day+" "+time.format(DateTimeFormatter.ofPattern(pattern,Locale.UK));
     }
 
     void saveContact(String number) {
@@ -72,6 +81,16 @@ final class CommsBrowser {
         new Page(title, Manifest.permission.READ_CONTACTS, "Contacts", "Find contact") {
             { search = filter == null ? "" : filter; }
             boolean starred;
+            final boolean directory=contactId==null && picked==null;
+            @Override Layout layout() { return directory?Layout.NAMES:Layout.MESSAGES; }
+            @Override String center() { return directory?"Details":"Select"; }
+            @Override void toolsForRow(Row row) {
+                if (directory && row!=null) {
+                    String number=CommsDial.normalize(row.detail);
+                    if (Comms.smsNumber(number)) option("Send message",()->comms.write(number));
+                    option("Call",row.call);
+                }
+            }
 
             @Override void tools() {
                 if (contactId == null) {
@@ -79,25 +98,27 @@ final class CommsBrowser {
                         starred = !starred;
                         go(0);
                     });
-                    if (picked == null) option("Add new", () -> saveContact(""));
+                    if (picked == null) option("Add new contact", () -> saveContact(""));
                 }
             }
 
             @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
                 String name = surname ? Phone.DISPLAY_NAME_ALTERNATIVE : Phone.DISPLAY_NAME_PRIMARY;
                 String sort = surname ? Phone.SORT_KEY_ALTERNATIVE : Phone.SORT_KEY_PRIMARY;
+                HashSet<String> seen=new HashSet<>();
                 scan(token, Phone.CONTENT_URI, new String[]{name, Phone.NUMBER, Phone._ID, Phone.TYPE,
-                        Phone.LABEL}, contactId != null ? Phone.CONTACT_ID + " = ?" :
+                        Phone.LABEL, Phone.CONTACT_ID}, contactId != null ? Phone.CONTACT_ID + " = ?" :
                         starred ? Phone.STARRED + " = 1" : null, contactId == null ? null : new String[]{contactId},
-                        sort + " ASC, " + Phone._ID + " ASC", page.takeOffset(), c -> {
+                        sort + " ASC, " + Phone.IS_SUPER_PRIMARY+" DESC, "+Phone._ID + " ASC", directory?0:page.takeOffset(), c -> {
                     String number = value(c, 1), display = value(c, 0);
                     if (!page.person(number, display)) return true;
+                    String owner=value(c,5);
+                    if (directory && !seen.add(owner)) return true;
                     return page.add(() -> {
-                        String id = value(c, 2);
                         String label = display.isEmpty() ? number : display;
-                        String detail = phoneLabel(c, 3, 4) + "  " + number;
-                        return new Row(label, detail, () -> {
-                            if (picked == null) person(id);
+                        return new Row(directory?null:phoneArt(c.getInt(3),false),label,number,
+                                ()->comms.call(CommsDial.normalize(number)), () -> {
+                            if (picked == null) person(owner,number);
                             else if (Comms.smsNumber(CommsDial.normalize(number))) {
                                 ui.back();
                                 picked.accept(number);
@@ -144,28 +165,60 @@ final class CommsBrowser {
         }.open();
     }
 
-    private void person(String id) {
+    private static String phoneArt(int type,boolean primary) {
+        int base=switch(type) {
+            case Phone.TYPE_HOME -> 660;
+            case Phone.TYPE_WORK -> 667;
+            case Phone.TYPE_MOBILE -> 662;
+            default -> 665;
+        };
+        return "art/"+(base+(primary?1:0))+".png";
+    }
+
+    private void person(String id,String preferred) {
+        boolean surname=ui.prefs().getBoolean(SURNAME_FIRST,false);
         new Page("Contact details", Manifest.permission.READ_CONTACTS, "Contacts", null) {
+            final java.util.ArrayList<ContactEditor.Entry> entries=new java.util.ArrayList<>();
+            String heading="";
+            @Override Layout layout() { return Layout.CARD; }
+            @Override String center() { return "Call"; }
+            @Override String heading() { return heading; }
+            @Override void toolsForRow(Row row) {
+                if (entries.isEmpty() || row==null) return;
+                int at=result.rows.indexOf(row);
+                ContactEditor.Entry entry=entries.get(at<entries.size()?at:0);
+                String dial=CommsDial.normalize(entry.number);
+                if (entry.lookup!=null) option("Add detail",()->ui.launch(new Intent(Intent.ACTION_EDIT,entry.lookup)));
+                if (Comms.smsNumber(dial)) option("Send message",()->comms.write(dial));
+                option("Edit",()->edit(entry));
+                option("View",()->ui.info("Details",heading+"\n"+entry.number));
+                option("Edit number",()->comms.dial(dial));
+                if (entry.lookup!=null) option("View in Android",()->ui.launch(new Intent(Intent.ACTION_VIEW,entry.lookup)));
+            }
+
             @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
-                scan(token, Phone.CONTENT_URI, new String[]{Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER,
+                entries.clear();
+                String display=surname?Phone.DISPLAY_NAME_ALTERNATIVE:Phone.DISPLAY_NAME_PRIMARY;
+                scan(token, Phone.CONTENT_URI, new String[]{display, Phone.NUMBER,
                         Phone.CONTACT_ID, Phone.LOOKUP_KEY, Phone.TYPE, Phone.LABEL, Phone._ID,
-                        Phone.RAW_CONTACT_ID, Phone.DATA_VERSION}, Phone._ID + " = ?", new String[]{id},
-                        null, c -> {
-                    String name = value(c, 0), number = value(c, 1), contactId = value(c, 2);
-                    Uri uri = ContactsContract.Contacts.getLookupUri(c.getLong(2), value(c, 3));
-                    String type = phoneLabel(c, 4, 5);
-                    ContactEditor.Entry entry = new ContactEditor.Entry(number, c.getLong(6),
-                            c.getLong(7), c.getLong(8), uri);
-                    entry.loadName(ui.activity().getContentResolver(), token);
-                    page.rows.add(new Row(name.isEmpty() ? type : name, number,
-                            () -> ui.info("Details", name + "\n" + type + "\n" + number)));
-                    actions(page.rows, number, false);
-                    page.rows.add(new Row("Edit contact", name, () -> edit(entry)));
-                    page.rows.add(new Row("All numbers", name, () -> phones(name, "", null, contactId)));
-                    if (uri != null) page.rows.add(new Row("View in Android", "",
-                            () -> ui.launch(new Intent(Intent.ACTION_VIEW, uri))));
-                    return false;
+                        Phone.RAW_CONTACT_ID, Phone.DATA_VERSION}, Phone.CONTACT_ID + " = ?", new String[]{id},
+                        Phone.IS_SUPER_PRIMARY+" DESC, "+Phone._ID+" ASC", c -> {
+                    String name=value(c,0),number=value(c,1);
+                    if (page.rows.isEmpty()) heading=name.isEmpty()?number:name;
+                    Uri uri=ContactsContract.Contacts.getLookupUri(c.getLong(2),value(c,3));
+                    ContactEditor.Entry entry=new ContactEditor.Entry(number,c.getLong(6),c.getLong(7),c.getLong(8),uri);
+                    entry.loadName(ui.activity().getContentResolver(),token);
+                    Runnable call=()->comms.call(CommsDial.normalize(number));
+                    boolean primary=number.equals(preferred);
+                    int at=primary?0:entries.size();
+                    entries.add(at,entry);
+                    page.rows.add(at,new Row(phoneArt(c.getInt(4),primary),number,phoneLabel(c,4,5),call,call));
+                    return true;
                 });
+                if (!page.rows.isEmpty()) {
+                    page.rows.add(new Row("art/contact-name.png",heading,"",page.rows.get(0).call,
+                            ()->ui.info("Name",heading)));
+                }
             }
         }.open();
     }
@@ -222,6 +275,11 @@ final class CommsBrowser {
         boolean inbox = uri.equals(Sms.Inbox.CONTENT_URI);
         new Page(title, Manifest.permission.READ_SMS, "Messages", "Find message") {
             boolean unread;
+            @Override Layout layout() { return Layout.MESSAGES; }
+            @Override String center() { return "Open"; }
+            @Override void toolsForRow(Row row) {
+                if (row!=null) option("Open",row.open);
+            }
 
             @Override void tools() {
                 if (inbox) option(unread ? "All messages" : "Unread only", () -> {
@@ -232,6 +290,7 @@ final class CommsBrowser {
             }
 
             @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
+                HashMap<String,String> names=new HashMap<>();
                 scan(token, uri, new String[]{Sms.ADDRESS, Sms.BODY, Sms.DATE, Sms.TYPE, Sms.STATUS,
                         Sms._ID, Sms.READ}, unread ? Sms.READ + " = 0" : selection, null,
                         Sms.DATE + " DESC, " + Sms._ID + " DESC", page.takeOffset(), c -> {
@@ -245,11 +304,29 @@ final class CommsBrowser {
                         String detail = selection == null ? Comms.preview(body) : state + "  " + time;
                         Message message = new Message(c.getLong(5), address, body, timestamp, state,
                                 inbox && c.getInt(6) == 0);
-                        return new Row((message.unread ? "* " : "") + message.who, detail, message::open);
+                        int icon=reports?505:switch(c.getInt(3)) {
+                            case Sms.MESSAGE_TYPE_INBOX -> message.unread?469:470;
+                            case Sms.MESSAGE_TYPE_SENT -> 471;
+                            case Sms.MESSAGE_TYPE_FAILED -> 473;
+                            default -> 472;
+                        };
+                        message.who=names.computeIfAbsent(message.who,key->contactName(key,token));
+                        return new Row("art/"+icon+".png",message.who,detail,message.call(),message::open);
                     });
                 });
             }
         }.open();
+    }
+
+    private String contactName(String address,CancellationSignal token) {
+        if (!granted(Manifest.permission.READ_CONTACTS) || !Comms.smsNumber(CommsDial.normalize(address)))
+            return address;
+        Uri uri=Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI,Uri.encode(address));
+        try (Cursor c=ui.activity().getContentResolver().query(uri,
+                new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME},null,null,null,token)) {
+            if (c!=null && c.moveToFirst() && !value(c,0).isEmpty()) return value(c,0);
+        } catch (RuntimeException unavailable) { token.throwIfCanceled(); }
+        return address;
     }
 
     private boolean defaultSms() {
@@ -258,7 +335,9 @@ final class CommsBrowser {
 
     private final class Message {
         final long id, timestamp;
-        final String address, body, who, time, state;
+        final String address, body, time, state;
+        String who;
+        MessageView reader;
         boolean unread, marking, deleted;
 
         Message(long id, String address, String body, long timestamp, String state, boolean unread) {
@@ -272,31 +351,48 @@ final class CommsBrowser {
             this.unread = unread;
         }
 
+        Runnable call() {
+            String number=CommsDial.normalize(address);
+            return Comms.smsNumber(number)?()->comms.call(number):null;
+        }
+
         void open() {
-            ui.menu("Text message", () -> {
-                if (deleted) { ui.item("Message deleted",ui::back); return; }
-                if (!granted(Manifest.permission.READ_SMS)) {
-                    ui.item("Access unavailable", ui::back);
-                    return;
-                }
-                ui.item("Read", who, () -> {
-                    ui.info(who, time + "\n\n" + body);
-                    if (unread && defaultSms()) markRead();
-                });
-                ui.item(state, time, () -> ui.info("Details", who + "\n" + state + "\n" + time
-                        + "\n" + body.length() + " characters" + (unread ? "\nUnread" : "")));
-                if (unread && defaultSms()) ui.item("Mark as read", this::markRead);
+            if (deleted || !granted(Manifest.permission.READ_SMS)) { ui.note("Access unavailable"); return; }
+            String number=CommsDial.normalize(address);
+            boolean reply="Received".equals(state) && Comms.smsNumber(number);
+            reader=new MessageView(ui,"Text message",who,time,body,reply?"Reply":"Forward",
+                    reply?()->comms.write(number):()->comms.forward(body),this::options,call());
+            ui.panel(reader);
+            if (unread && defaultSms()) markRead();
+        }
+
+        void option(String label,Runnable action) {
+            ui.item(label,()->{ ui.back(); if (!deleted && !reader.closed) action.run(); });
+        }
+
+        void options() {
+            if (deleted) { ui.note("Message deleted"); return; }
+            ui.options(()->{
                 String number=CommsDial.normalize(address);
-                if (Comms.smsNumber(number)) ui.item("Reply",()->comms.write(number));
-                ui.item("Forward", () -> comms.forward(body));
+                if (Comms.smsNumber(number)) option("Reply",()->comms.write(number));
+                option("Forward",()->comms.forward(body));
                 if (defaultSms() && ("Received".equals(state) || "Sent".equals(state)))
-                    ui.item("Delete",()->ui.confirm("Delete this SMS?\n"+who+"\n"+time,this::delete));
-                actions(address);
+                    option("Delete",()->ui.confirm("Delete this SMS?\n"+who+"\n"+time,this::delete));
+                option("Save message",()->comms.saveCopy(who,time,body));
+                if (call()!=null) {
+                    option("Call",call());
+                    option("Save contact",()->saveContact(number));
+                    option("Edit number",()->comms.dial(number));
+                    option("Find in contacts",()->names(number,null));
+                }
+                option("Message details",()->ui.info("Details",who+(who.equals(address)?"":"\n"+address)
+                        +"\n"+state+"\n"+time+"\n"+body.length()+" characters"+(unread?"\nUnread":"")));
             });
         }
 
         private void delete() {
-            if (worker.isShutdown() || deleted || marking) return;
+            if (worker.isShutdown() || deleted) return;
+            if (marking) { ui.note("Please try again"); return; }
             marking=true;
             Handler main=new Handler(Looper.getMainLooper());
             worker.execute(()->{
@@ -317,7 +413,9 @@ final class CommsBrowser {
                     marking=false;
                     smsRevision++;
                     ui.refresh();
-                    if (!ok) ui.note("Message not deleted");
+                    if (ok && ui instanceof Home home && home.page()!=null && home.page().panel==reader)
+                        ui.back();
+                    ui.note(ok?"Message deleted":"Message not deleted");
                 });
             });
         }
@@ -440,7 +538,12 @@ final class CommsBrowser {
     }
 
     void history(String title, int filter) {
-        new Page(title, Manifest.permission.READ_CALL_LOG, "Call log", "Find call") {
+        new Page(title.equals("Call log")?"All calls":title, Manifest.permission.READ_CALL_LOG, "Call log", "Find call") {
+            @Override Layout layout() { return Layout.CALLS; }
+            @Override String center() { return "Details"; }
+            @Override void toolsForRow(Row row) {
+                if (row!=null && row.call!=null) option("Call",row.call);
+            }
             @Override void tools() {
                 option("Filter calls", () -> ui.compact("Filter calls", () -> {
                     int[] types = {0, Calls.MISSED_TYPE, Calls.INCOMING_TYPE, Calls.OUTGOING_TYPE,
@@ -464,7 +567,7 @@ final class CommsBrowser {
                         Calls.DATE + " DESC, " + Calls._ID + " DESC", page.takeOffset(), c -> {
                     int presentation = c.getInt(1);
                     String number = presentation == Calls.PRESENTATION_ALLOWED ? value(c, 0) : "";
-                    String name = number.isEmpty() ? "" : value(c, 5);
+                    String name = number.isEmpty() || !granted(Manifest.permission.READ_CONTACTS) ? "" : value(c, 5);
                     String who = presentation == Calls.PRESENTATION_RESTRICTED ? "Private number"
                             : number.isEmpty() ? "Unknown" : name.isEmpty() ? number : name;
                     if (!page.person(number, who)) return true;
@@ -472,12 +575,27 @@ final class CommsBrowser {
                         String time = date(c.getLong(2)), kind = direction(c.getInt(4));
                         String duration = durationText(c.getLong(3));
                         String details = who + (name.isEmpty() ? "" : "\n" + number) + "\n" + time + "\n" + duration;
-                        return new Row(who, kind + "  " + time, () -> ui.menu(kind, () -> {
-                            ui.item("Details", number.isEmpty() ? who : number, () -> ui.info(kind, details));
-                            ui.item("Call time", time, () -> ui.info(kind, details));
-                            ui.item("Duration", duration, () -> ui.info(kind, details));
-                            actions(number);
-                        }));
+                        int icon=switch(c.getInt(4)) {
+                            case Calls.INCOMING_TYPE -> 460;
+                            case Calls.OUTGOING_TYPE -> 459;
+                            default -> 458;
+                        };
+                        String dial=CommsDial.normalize(number);
+                        Runnable call=dial.isEmpty()?null:()->comms.call(dial);
+                        return new Row("art/"+icon+".png",who,time,call,()->ui.panel(
+                                new CallDetails(ui,kind,who,number,time,duration,icon,call,
+                                        ()->ui.options(()->{
+                                            if (call!=null) {
+                                                ui.item("Call",()->{ui.back(); call.run();});
+                                                if (Comms.smsNumber(dial)) {
+                                                    ui.item("Send message",()->{ui.back(); comms.write(dial);});
+                                                    ui.item("Save contact",()->{ui.back(); saveContact(dial);});
+                                                }
+                                                ui.item("Edit number",()->{ui.back(); comms.dial(dial);});
+                                                ui.item("Find in contacts",()->{ui.back(); names(dial,null);});
+                                            }
+                                            ui.item("View",()->{ui.back(); ui.info(kind,details);});
+                                        }))));
                     });
                 });
             }
@@ -485,10 +603,16 @@ final class CommsBrowser {
     }
 
     private static final class Row {
-        final String label, detail;
-        final Runnable open;
+        final String icon, label, detail;
+        final Runnable call, open;
 
         Row(String label, String detail, Runnable open) {
+            this(null,label,detail,null,open);
+        }
+
+        Row(String icon,String label,String detail,Runnable call,Runnable open) {
+            this.icon=icon;
+            this.call=call;
             this.label = label;
             this.detail = detail;
             this.open = open;
@@ -533,6 +657,14 @@ final class CommsBrowser {
 
         abstract void query(CancellationSignal token, HistoryQuery<Row> page);
         void tools() {}
+        Layout layout() { return Layout.NORMAL; }
+        String center() { return "Select"; }
+        String heading() { return ""; }
+        void toolsForRow(Row row) {}
+        Row selected() {
+            if (result==null || ui.selection()>=result.rows.size()) return null;
+            return result.rows.get(ui.selection());
+        }
         void open() { ui.menu(title, this); }
 
         int revision() {
@@ -557,6 +689,7 @@ final class CommsBrowser {
         }
 
         private void options() {
+            Row row=selected();
             ui.options(() -> {
                 if (prompt != null) {
                     option("Search", () -> ui.edit(prompt, search, InputType.TYPE_CLASS_TEXT, input -> {
@@ -565,6 +698,7 @@ final class CommsBrowser {
                     }));
                     if (!search.isEmpty()) option("Clear search", () -> { search = ""; go(0); });
                 }
+                toolsForRow(row);
                 tools();
                 if (result != null && result.more) option("Next page", () -> go(page + 1));
                 if (page > 0) option("Previous page", () -> go(page - 1));
@@ -587,7 +721,7 @@ final class CommsBrowser {
                 result = null;
                 failed = false;
             }
-            ui.soft("Options", this::options, "Select");
+            ui.soft("Options", this::options, center());
             if (failed) ui.item("Access unavailable", "Try again", () -> go(page));
             else if (result == null) {
                 ui.item("Loading...", "Cancel", () -> {
@@ -596,11 +730,24 @@ final class CommsBrowser {
                 });
                 if (pending == null || pending.isCanceled()) load();
             } else {
+                ui.layout(layout(),heading(),()->{
+                    Row row=selected();
+                    if (row!=null && row.call!=null) row.call.run();
+                });
                 if (result.rows.isEmpty()) {
-                    if (search.isEmpty()) ui.item("No entries", "Refresh", () -> go(page));
+                    if (search.isEmpty() && page==0 && layout()!=Layout.NORMAL) {
+                        if (layout()==Layout.CARD) ui.layout(Layout.NAMES,"",null);
+                        if (layout()==Layout.NAMES && title.equals("Names")) {
+                            ui.icon(null,"(empty)","",()->saveContact(""));
+                            ui.soft("Options",this::options,"Add");
+                        } else {
+                            ui.icon(null,layout()==Layout.CALLS?"No numbers":"(empty)","",null);
+                            ui.soft("Options",this::options,"");
+                        }
+                    } else if (search.isEmpty()) ui.item("No entries", "Refresh", () -> go(page));
                     else ui.item("No matches", "Clear search", () -> { search = ""; go(0); });
                 }
-                for (Row row : result.rows) ui.icon(null, row.label, row.detail, row.open);
+                for (Row row : result.rows) ui.icon(row.icon, row.label, row.detail, row.open);
                 if (result.more) ui.item("Next page", "Page " + (page + 2), () -> go(page + 1));
                 if (page > 0) ui.item("Previous page", "Page " + page, () -> go(page - 1));
             }

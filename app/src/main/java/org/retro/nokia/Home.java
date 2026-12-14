@@ -24,6 +24,9 @@ public final class Home extends Activity implements Ui {
         final ArrayList<Row> rows = new ArrayList<>();
         Runnable build, options;
         Panel panel;
+        Layout layout=Layout.NORMAL;
+        String heading="";
+        Runnable call;
         int selected, first;
         String left="", center="Select";
         boolean main, overlay, moving, compact, markable;
@@ -124,6 +127,10 @@ public final class Home extends Activity implements Ui {
         menu(title,build);
         page().compact=true;
     }
+    public void layout(Layout layout,String heading,Runnable call) {
+        Page p=page();
+        p.layout=layout; p.heading=heading; p.call=call;
+    }
     public void markable() { page().markable=true; }
     public int selection() { return page().selected; }
     public void options(Runnable build) {
@@ -153,6 +160,7 @@ public final class Home extends Activity implements Ui {
         Page p=page();
         if (p!=null && p.build!=null) {
             p.rows.clear();
+            layout(Layout.NORMAL,"",null);
             p.left=""; p.center="Select"; p.options=null;
             p.build.run();
             p.selected=Math.max(0,Math.min(p.selected,p.rows.size()-1));
@@ -308,6 +316,7 @@ public final class Home extends Activity implements Ui {
                 if (k==KEYCODE_SOFT_RIGHT) { screen.invalidate(); return true; }
             }
         }
+        if (p!=null && k==KEYCODE_CALL && p.call!=null) { p.call.run(); return true; }
         if (p!=null && p.handle!=null && p.handle.test(k)) { screen.invalidate(); return true; }
         if (p==null && shortcut>=0) {
             int index=shortcut;

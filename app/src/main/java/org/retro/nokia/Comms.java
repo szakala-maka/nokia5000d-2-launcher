@@ -26,10 +26,10 @@ final class Comms {
     private static final int MAX_TEXT = 4000;
     // RM-362 03.50 English text slots 3536-3769.
     private static final String[] TEMPLATES = {
-        "Please call", "Meeting is cancelled.", "I love you too", "I will be arriving at",
-        "See you at", "Thank you", "Happy birthday", "See you in",
-        "I'm in a meeting, call me later at", "I am late. I will be there at",
-        "I'm busy right now. I'll call you later."
+        "I am late. I will be there at", "I'm in a meeting, call me later at",
+        "I'm busy right now. I'll call you later.", "I will be arriving at",
+        "Meeting is cancelled.", "See you at", "See you in", "Please call",
+        "I love you too", "Happy birthday", "Thank you"
     };
     private final Ui ui;
     private final CommsBrowser browser;
@@ -203,9 +203,7 @@ final class Comms {
             ui.icon("art/437.png", "Drafts", count == 0 ? "" : messageCount(count), this::showDrafts);
             ui.icon("art/315.png", "Outbox", "", browser::outbox);
             ui.icon("art/327.png", "Sent items", "", () -> browser.messages(true));
-            ui.icon("art/326.png", "Saved items", messageCount(TEMPLATES.length), () ->
-                    ui.menu("Saved items", () -> ui.item("Templates", messageCount(TEMPLATES.length),
-                            () -> templates(this::forward))));
+            ui.icon("art/326.png", "Saved items", messageCount(TEMPLATES.length+saved().length()),this::savedItems);
             ui.icon("art/436.png", "Delivery reports", "", browser::reports);
             ui.icon("art/307.png", "IMs", "", this::instantMessages);
             ui.icon("art/336.png", "Voice messages", "", this::voiceMessages);
@@ -301,9 +299,73 @@ final class Comms {
 
     void forward(String text) { new Message("", "", text).open(); }
 
+    private void savedItems() {
+        ui.menu("Saved items",()->{
+            ui.layout(Ui.Layout.FOLDERS,"",null);
+            ui.icon("art/250.png","Saved messages",saved().length()==0?"":messageCount(saved().length()),this::savedMessages);
+            ui.icon("art/250.png","Templates",messageCount(TEMPLATES.length),()->templates(this::forward));
+            ui.soft("Options",()->{
+                int index=ui.selection();
+                ui.options(()->ui.item("Open",()->{ui.back(); if (index==0) savedMessages(); else templates(this::forward);}));
+            },"Select");
+        });
+    }
+
+    private JSONArray saved() {
+        try { return new JSONArray(ui.prefs().getString("comms.saved","[]")); }
+        catch (JSONException e) { return new JSONArray(); }
+    }
+
+    void saveCopy(String who,String date,String text) {
+        JSONArray list=saved();
+        if (list.length()>=100) { ui.note("Folder full"); return; }
+        list.put(new JSONArray().put(who).put(date).put(text));
+        ui.prefs().edit().putString("comms.saved",list.toString()).apply();
+        ui.note("Message saved");
+    }
+
+    private void savedMessages() {
+        ui.menu("Saved msgs.",()->{
+            ui.layout(Ui.Layout.MESSAGES,"",null);
+            JSONArray list=saved();
+            if (list.length()==0) {
+                ui.icon(null,"(empty)","",null);
+                ui.soft("",null,"");
+                return;
+            }
+            ui.soft("Options",()->{
+                int index=list.length()-1-ui.selection();
+                ui.options(()->ui.item("Delete",()->{
+                    ui.back();
+                    ui.confirm("Delete saved copy?",()->{
+                        list.remove(index);
+                        ui.prefs().edit().putString("comms.saved",list.toString()).apply();
+                        ui.refresh();
+                    });
+                }));
+            },"Open");
+            for (int i=list.length()-1;i>=0;i--) {
+                JSONArray row=list.optJSONArray(i);
+                if (row==null) continue;
+                String from=row.optString(0),time=row.optString(1),text=row.optString(2);
+                ui.icon("art/470.png",from,preview(text),()->ui.panel(new MessageView(ui,
+                        "Text message",from,time,text,"Forward",()->forward(text),null,null)));
+            }
+        });
+    }
+
     private void templates(Consumer<String> use) {
         ui.menu("Templates", () -> {
-            for (String text : TEMPLATES) ui.item(text, () -> {
+            ui.layout(Ui.Layout.MESSAGES,"",null);
+            ui.soft("Options",()->{
+                String text=TEMPLATES[ui.selection()];
+                ui.options(()->{
+                    ui.item("Use",()->{ui.back();ui.back();use.accept(text);});
+                    ui.item("View",()->{ui.back();ui.panel(new MessageView(ui,"Text template","","",text,
+                            "Use",()->{ui.back();ui.back();use.accept(text);},null,null));});
+                });
+            },"Use");
+            for (String text : TEMPLATES) ui.icon("art/590.png",text,"Text template", () -> {
                 ui.back();
                 use.accept(text);
             });
@@ -321,12 +383,14 @@ final class Comms {
     private void showDrafts() {
         ui.menu("Drafts", () -> {
             JSONArray drafts = drafts();
-            if (drafts.length() == 0) ui.item("No drafts", "Create message", this::compose);
+            ui.layout(Ui.Layout.MESSAGES,"",null);
+            ui.soft("",null,drafts.length()==0?"":"Edit");
+            if (drafts.length()==0) ui.icon(null,"(empty)","",null);
             for (int i = drafts.length() - 1; i >= 0; i--) {
                 JSONArray row = drafts.optJSONArray(i);
                 if (row == null) continue;
                 String to = row.optString(1), text = row.optString(2);
-                ui.item(to.isEmpty() ? "No recipient" : to, preview(text),
+                ui.icon("art/472.png",to.isEmpty() ? "No recipient" : to, preview(text),
                     () -> new Message(row.optString(0), to, text).open());
             }
         });
@@ -410,7 +474,8 @@ final class Comms {
                 sync();
                 ui.options(()->{
                     option("Send",Message.this::send);
-                    option("Preview",()->ui.info("Text message",to+"\n"+body));
+                    option("Preview",()->ui.panel(new MessageView(ui,"Preview","","",body,"Send",
+                            ()->{ui.back();Message.this.send();},null,null)));
                     option("Insert",()->templates(t->{focus=1;text.appendText(t);sync();}));
                     option("Add recipient",this::chooseNumber);
                     option("Save draft",()->store(false));

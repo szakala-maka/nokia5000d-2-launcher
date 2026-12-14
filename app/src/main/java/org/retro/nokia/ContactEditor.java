@@ -14,12 +14,11 @@ import android.provider.ContactsContract;
 import android.provider.ContactsContract.CommonDataKinds.Phone;
 import android.provider.ContactsContract.CommonDataKinds.StructuredName;
 import android.provider.ContactsContract.Data;
+import android.provider.ContactsContract.Intents.Insert;
 import android.provider.ContactsContract.RawContacts;
-import android.text.InputType;
 
 import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
-import java.util.function.Consumer;
 
 /** A single phone row and its own raw contact. Never edit another linked account's fields. */
 final class ContactEditor {
@@ -61,8 +60,7 @@ final class ContactEditor {
     private final Runnable changed;
     private final Entry original;
     private final boolean create;
-    private String first, last, number;
-    private boolean saving, saved;
+    private final ContactForm form;
 
     ContactEditor(Ui ui, ExecutorService worker, Runnable changed, Entry entry) {
         this.ui = ui;
@@ -70,32 +68,11 @@ final class ContactEditor {
         this.changed = changed;
         original = entry;
         create = entry.phoneId == 0;
-        first = entry.first;
-        last = entry.last;
-        number = entry.number;
+        form = new ContactForm(ui, entry, this::confirm, this::external);
     }
 
     void open() {
-        ui.menu(create ? "Add new" : "Edit contact", () -> {
-            if (saved) { ui.item("Contact saved", "Done", ui::back); return; }
-            if (saving) { ui.disabled("Saving..."); return; }
-            if (original.nameEditable) {
-                field("First name", first, InputType.TYPE_CLASS_TEXT, value -> first = value);
-                field("Last name", last, InputType.TYPE_CLASS_TEXT, value -> last = value);
-            }
-            field("Phone number", number, InputType.TYPE_CLASS_PHONE, value -> number = value);
-            ui.item("Save", create ? "New Android contact" : "Update this contact", this::confirm);
-            ui.soft("Save", this::confirm, "Select");
-            if (create || original.lookup != null) ui.item("Android editor", this::external);
-        });
-    }
-
-    private void field(String label, String value, int type, Consumer<String> set) {
-        ui.icon(null, label, value.isEmpty() ? "(empty)" : value, () ->
-                ui.edit(label, value, type, input -> {
-                    set.accept(input.trim());
-                    ui.refresh();
-                }));
+        ui.panel(form);
     }
 
     private void external() {
@@ -104,25 +81,52 @@ final class ContactEditor {
             return;
         }
         Intent add = new Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI);
-        add.putExtra(ContactsContract.Intents.Insert.NAME, (first + " " + last).trim());
-        add.putExtra(ContactsContract.Intents.Insert.PHONE, number);
+        add.putExtra(Insert.NAME, form.name());
+        if (!form.number().isEmpty()) {
+            add.putExtra(Insert.PHONE, form.number()).putExtra(Insert.PHONE_TYPE, Phone.TYPE_MOBILE);
+            if (!form.home().isEmpty()) {
+                add.putExtra(Insert.SECONDARY_PHONE, form.home())
+                        .putExtra(Insert.SECONDARY_PHONE_TYPE, Phone.TYPE_HOME);
+            }
+        } else if (!form.home().isEmpty()) {
+            add.putExtra(Insert.PHONE, form.home()).putExtra(Insert.PHONE_TYPE, Phone.TYPE_HOME);
+        }
         ui.launch(add);
     }
 
     private boolean rename() {
-        return !first.equals(original.first) || !last.equals(original.last);
+        return original.nameEditable && (!form.first().equals(original.first) || !form.last().equals(original.last));
+    }
+
+    private static boolean valid(String number) {
+        return Comms.smsNumber(CommsDial.normalize(number));
     }
 
     private void confirm() {
-        if (saving || saved) return;
-        if (!create && !rename() && number.equals(original.number)) { ui.note("No changes"); return; }
-        if (rename() && first.isEmpty() && last.isEmpty()) { ui.note("Enter a name"); return; }
-        if ((create || !number.equals(original.number)) && !Comms.smsNumber(CommsDial.normalize(number))) {
+        if (form.saving || form.saved) return;
+        String number = form.number(), home = form.home();
+        boolean changedNumber = !number.equals(original.number);
+        if (!create && !rename() && !changedNumber) { ui.note("No changes"); return; }
+        if (rename() && form.name().isEmpty()) { ui.note("Enter a name"); return; }
+        if (create && number.isEmpty() && home.isEmpty()) {
+            form.focusNumber(false);
+            ui.note("Enter a number");
+            return;
+        }
+        if ((create ? !number.isEmpty() : changedNumber) && !valid(number)) {
+            form.focusNumber(false);
             ui.note("Invalid phone number");
             return;
         }
-        String name = (first + " " + last).trim();
-        ui.confirm((create ? "Save new contact?" : "Update contact?") + "\n" + name + "\n" + number,
+        if (create && !home.isEmpty() && !valid(home)) {
+            form.focusNumber(true);
+            ui.note("Invalid home number");
+            return;
+        }
+        String details = form.name();
+        if (!number.isEmpty()) details += "\n" + (create ? "Mobile: " : "") + number;
+        if (!home.isEmpty()) details += "\nHome: " + home;
+        ui.confirm((create ? "Save new contact?" : "Update contact?") + "\n" + details.trim(),
                 () -> ui.permit(Manifest.permission.WRITE_CONTACTS, this::save));
     }
 
@@ -158,24 +162,31 @@ final class ContactEditor {
             }
             ContentProviderOperation.Builder name = original.nameId == 0 ? insert(StructuredName.CONTENT_ITEM_TYPE)
                     : update(original.nameId, original.nameVersion, StructuredName.CONTENT_ITEM_TYPE);
-            ops.add(name.withValue(StructuredName.GIVEN_NAME, first)
-                    .withValue(StructuredName.FAMILY_NAME, last).build());
+            if (!form.first().equals(original.first)) name.withValue(StructuredName.GIVEN_NAME, form.first());
+            if (!form.last().equals(original.last)) name.withValue(StructuredName.FAMILY_NAME, form.last());
+            ops.add(name.build());
         }
-        if (create || !original.number.equals(number)) {
-            ContentProviderOperation.Builder phone = create
-                    ? insert(Phone.CONTENT_ITEM_TYPE).withValue(Phone.TYPE, Phone.TYPE_MOBILE)
-                    : update(original.phoneId, original.version, Phone.CONTENT_ITEM_TYPE);
-            ops.add(phone.withValue(Phone.NUMBER, number).build());
+        if (create) {
+            if (!form.number().isEmpty()) ops.add(newPhone(Phone.TYPE_MOBILE, form.number()));
+            if (!form.home().isEmpty()) ops.add(newPhone(Phone.TYPE_HOME, form.home()));
+        } else if (!original.number.equals(form.number())) {
+            ops.add(update(original.phoneId, original.version, Phone.CONTENT_ITEM_TYPE)
+                    .withValue(Phone.NUMBER, form.number()).build());
         }
         return ops;
     }
 
+    private ContentProviderOperation newPhone(int type, String number) {
+        return insert(Phone.CONTENT_ITEM_TYPE).withValue(Phone.TYPE, type)
+                .withValue(Phone.NUMBER, number).build();
+    }
+
     private void save() {
-        if (saving || saved || worker.isShutdown()) return;
+        if (form.saving || form.saved || worker.isShutdown()) return;
         if (!create && ui.activity().checkSelfPermission(Manifest.permission.READ_CONTACTS)
                 != PackageManager.PERMISSION_GRANTED) { ui.note("Access not granted"); return; }
         ArrayList<ContentProviderOperation> ops = operations();
-        saving = true;
+        form.saving = true;
         ui.refresh();
         Handler main = new Handler(Looper.getMainLooper());
         worker.execute(() -> {
@@ -189,8 +200,8 @@ final class ContactEditor {
             boolean success = ok;
             main.post(() -> {
                 if (worker.isShutdown()) return;
-                saving = false;
-                saved = success;
+                form.saving = false;
+                form.saved = success;
                 if (success) changed.run();
                 ui.refresh();
                 ui.note(success ? "Contact saved" : "Contact not saved");

@@ -14,6 +14,8 @@ interface Ui {
     void menu(String title, Runnable build);
     default void compact(String title, Runnable build) { menu(title,build); }
     default void options(Runnable build) { compact("Options",build); }
+    enum Layout { NORMAL, NAMES, CARD, MESSAGES, CALLS, FOLDERS }
+    default void layout(Layout layout, String heading, Runnable call) {}
     default void markable() {}
     default int selection() { return 0; }
     void item(String label, Runnable action);

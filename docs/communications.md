@@ -33,7 +33,27 @@ The left side shows the 03.50 EJ firmware on the Windows workbench. The right sh
 ![Typing](screens/compare-comm-typed.png)
 ![Options](screens/compare-comm-message-actions.png)
 
-The following Android screens use synthetic test data.
 
-![Names](screens/comm-names.png) ![Contact](screens/comm-person.png)
-![Inbox](screens/comm-inbox.png) ![Call history](screens/comm-history.png)
+### Inside folders and contacts in 0.12.0
+
+Names now lists each contact once. Centre opens Details. Scroll to a phone number and press Centre to request a call, or open Options to send a message or edit that number. The new contact form supports last and first names, mobile and home numbers. Contact photos use Nokia's placeholder.
+
+Opening an Inbox row goes straight to the message. Centre replies when the sender is a phone number. Up and Down scroll by line. Left and Right scroll by page. Options includes forwarding, message details and **Save message**. This creates a separate copy in **Messaging > Saved items > Saved messages**. Removing that copy leaves the Android SMS intact. Deleting the original SMS leaves the saved copy intact. Copies and drafts are local to the app and are lost on uninstall.
+
+The next pairs compare 03.50 EJ on the left with Android on the right. The original guest phone book contains a single test contact. The Templates list follows the observed order of all eleven entries.
+
+![Names](screens/compare-comm-names.png)
+![Contact details](screens/compare-comm-person.png)
+![New contact](screens/compare-comm-new-contact.png)
+![Empty Inbox](screens/compare-comm-empty-inbox.png)
+![Saved items](screens/compare-comm-folders.png)
+![Templates](screens/compare-comm-templates.png)
+![Preview](screens/compare-comm-preview.png)
+
+The guest has no live network. The populated inbox, SMS header and call details below use synthetic Android records. Their layouts are inferred from the firmware's two-line template rows, message preview, detail forms and original status icons. The unread and opened envelope images below reflect actual read state. A sender name requires contact access. Private calls omit the number and call action.
+
+![Inbox](screens/comm-inbox.png) ![Open message](screens/comm-reader.png) ![Options](screens/comm-reader-options.png)
+
+![Call history](screens/comm-history.png) ![Call details](screens/comm-call-detail.png)
+
+To repeat the screen checks, use a dedicated Nokia5000Preview AVD with a synthetic contact, SMS and call record, plus the corresponding read permissions. Run `python tools/communications_smoke.py emulator-5570`. The separate `comms_smoke.py` checks composer and role entry points.

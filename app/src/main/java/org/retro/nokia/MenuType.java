@@ -24,6 +24,16 @@ final class MenuType {
             for (int i=0;i<95;i++) advances[face][i]=Color.alpha(glyphs.getPixel(i,face*193+192));
     }
 
+    int measure(String s,int face) {
+        int width=0;
+        for (int i=0;i<s.length();i++) {
+            int index=s.charAt(i)-32;
+            if (index<0 || index>=95) return (int)Math.ceil(home.width(s,SIZES[face],false));
+            width+=advances[face][index];
+        }
+        return width;
+    }
+
     void draw(Canvas c,String s,int face,int x,int baseline,int width,int color,Paint.Align align) {
         if (s==null || s.isEmpty()) return;
         int n=0,used=0;
