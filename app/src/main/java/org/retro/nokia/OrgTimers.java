@@ -2,7 +2,7 @@ package org.retro.nokia;
 
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Canvas;
+import android.text.InputType;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
 import android.os.Handler;
@@ -10,19 +10,15 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.AlarmClock;
 import android.provider.Settings;
-import java.util.Locale;
-import org.json.JSONArray;
-import static android.view.KeyEvent.*;
 
 final class OrgTimers {
-    private static final String TIMER = "org.timer", WATCH = "org.watch";
-    private static final String DURATION = TIMER + ".duration", SPLITS = WATCH + ".splits";
+    private static final String TIMER = "org.timer", DURATION = TIMER + ".duration";
     private final Ui ui;
     private final SharedPreferences prefs;
     private final int boot;
-    private final OrgElapsed timer, watch;
+    private final OrgElapsed timer;
     private int seconds;
-    private JSONArray splits;
+    private String note;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable expiry = this::checkTimer;
     private ToneGenerator tone;
@@ -32,9 +28,8 @@ final class OrgTimers {
         prefs = ui.prefs();
         boot = Settings.Global.getInt(ui.activity().getContentResolver(), Settings.Global.BOOT_COUNT, -1);
         timer = restore(TIMER);
-        watch = restore(WATCH);
-        seconds = prefs.getInt(DURATION, 60);
-        splits = Organiser.read(prefs, SPLITS);
+        seconds = prefs.getInt(DURATION, 0);
+        note=prefs.getString(TIMER+".note","");
         if (timer.running()) handler.post(expiry);
     }
 
@@ -45,18 +40,46 @@ final class OrgTimers {
         return new OrgElapsed(prefs.getLong(key, 0), start, valid);
     }
 
-    private void save(OrgElapsed clock) {
-        long now = SystemClock.elapsedRealtime();
-        String key = clock == timer ? TIMER : WATCH;
-        SharedPreferences.Editor change = prefs.edit().putInt(key + ".boot", boot)
-                .putLong(key, clock.elapsed(now)).putLong(key + ".start", clock.running() ? now : -1);
-        if (clock == timer) change.putInt(DURATION, seconds);
-        else change.putString(SPLITS, splits.toString());
-        change.apply();
+    private void save() {
+        long now=SystemClock.elapsedRealtime();
+        prefs.edit().putInt(TIMER+".boot",boot).putLong(TIMER,timer.elapsed(now))
+                .putLong(TIMER+".start",timer.running()?now:-1).putInt(DURATION,seconds)
+                .putString(TIMER+".note",note).apply();
     }
 
-    void countdown() { ui.panel(new Face(true)); }
-    void stopwatch() { ui.panel(new Face(false)); }
+    String status() {
+        return timer.running()?OrgTimePicker.duration(Math.max(0,remaining()+999)/1000):"Off";
+    }
+
+    void countdown() {
+        if (!timer.running()) { set(false); return; }
+        ui.compact("Countdown timer",()->{
+            ui.item("Change time",()->{ui.back();set(true);});
+            ui.item("Stop timer",()->{
+                timer.reset();
+                handler.removeCallbacks(expiry);
+                save();
+                ui.back();
+            });
+        });
+    }
+
+    private void set(boolean changing) {
+        ui.panel(new OrgTimePicker(ui,"Set timer:",seconds,true,value->{
+            if (changing && timer.running()) start(value,note);
+            else ui.edit("Countdown timer","",InputType.TYPE_CLASS_TEXT,text->start(value,text));
+        },value->ui.launch(new Intent(AlarmClock.ACTION_SET_TIMER)
+                .putExtra(AlarmClock.EXTRA_LENGTH,value).putExtra(AlarmClock.EXTRA_SKIP_UI,false))));
+    }
+
+    private void start(int value,String text) {
+        seconds=value;
+        note=text.trim();
+        timer.reset();
+        timer.toggle(SystemClock.elapsedRealtime());
+        save();
+        checkTimer();
+    }
 
     private long remaining() { return seconds * 1000L - timer.elapsed(SystemClock.elapsedRealtime()); }
 
@@ -65,13 +88,14 @@ final class OrgTimers {
         if (!timer.running()) return;
         long left = remaining();
         if (left > 0) {
-            handler.postDelayed(expiry, left);
+            ui.refreshMenu("Organiser");
+            handler.postDelayed(expiry, Math.min(1000,left));
             return;
         }
         timer.toggle(SystemClock.elapsedRealtime());
-        save(timer);
+        save();
         ui.refresh();
-        ui.note("Countdown finished");
+        ui.note(note.isEmpty()?"Countdown finished":note);
         // Don't sound an old alert after the process is restarted much later.
         if (left < -60000) return;
         try {
@@ -92,135 +116,6 @@ final class OrgTimers {
     void close() {
         handler.removeCallbacksAndMessages(null);
         releaseTone();
-        save(timer);
-        save(watch);
-    }
-
-    private static String time(long millis) {
-        return OrgTimePicker.duration(millis / 1000) + String.format(Locale.ROOT, ".%02d", millis / 10 % 100);
-    }
-
-    private final class Face extends OrgPanel {
-        private final boolean down;
-        private final OrgElapsed clock;
-        private final Runnable tick;
-        private int offset;
-
-        Face(boolean down) {
-            super(OrgTimers.this.ui, down ? "Countdown timer" : "Stopwatch");
-            this.down = down;
-            clock = down ? timer : watch;
-            tick = ui::refresh;
-        }
-
-        public void close() { handler.removeCallbacks(tick); }
-
-        private boolean finished() { return down && remaining() <= 0; }
-
-        private String action() {
-            if (finished()) return "Restart";
-            if (clock.running()) return "Stop";
-            return clock.elapsed(SystemClock.elapsedRealtime()) == 0 ? "Start" : "Continue";
-        }
-
-        public String[] keys() {
-            String left = down ? "Options" : clock.running() ? "Lap"
-                    : clock.elapsed(SystemClock.elapsedRealtime()) > 0 ? "Reset" : "";
-            return new String[]{left, action(), "Back"};
-        }
-
-        void render(Canvas c) {
-            long elapsed = clock.elapsed(SystemClock.elapsedRealtime());
-            String status = finished() ? "Time is up" : clock.running() ? "Running"
-                    : elapsed == 0 ? "Ready" : "Stopped";
-            String number = down ? OrgTimePicker.duration(Math.max(0, remaining() + 999) / 1000) : time(elapsed);
-            center(c, status, w / 2, 19, 18, true, ink);
-            digital(c, number, w / 2, 58, 42, w - 16, ink);
-            if (down) {
-                box(c, 10, 93, w - 10, 99, line);
-                float fraction = (float) Math.max(0, remaining()) / (seconds * 1000L);
-                box(c, 10, 93, 10 + (w - 20) * fraction, 99, ink);
-                center(c, "Duration  " + OrgTimePicker.duration(seconds), w / 2, 126, 18, false, ink);
-                center(c, "Keep launcher open for alert", w / 2, h - 24, 15, false, muted);
-            } else if (splits.length() == 0) {
-                center(c, "No laps", w / 2, (82 + h) / 2, 17, false, muted);
-            } else {
-                for (int i = splits.length() - 1 - offset, y = 100; i >= 0 && y + 12 <= h; i--, y += 24) {
-                    long lap = splits.optLong(i) - (i == 0 ? 0 : splits.optLong(i - 1));
-                    ui.text(c, "Lap " + (i + 1), 9, y + 5, 17, false, muted);
-                    String value = time(lap);
-                    ui.text(c, value, w - 9 - ui.width(value, 18, true), y + 5, 18, true, ink);
-                    box(c, 8, y + 11, w - 8, y + 12, line);
-                }
-            }
-            handler.removeCallbacks(tick);
-            if (clock.running()) {
-                if (finished()) handler.post(expiry);
-                else handler.postDelayed(tick, down ? 200 : 50);
-            }
-        }
-
-        private void toggle() {
-            if (finished()) clock.reset();
-            clock.toggle(SystemClock.elapsedRealtime());
-            save(clock);
-            if (down) checkTimer();
-            ui.refresh();
-        }
-
-        private void reset() {
-            clock.reset();
-            if (down) handler.removeCallbacks(expiry);
-            else { splits = new JSONArray(); offset = 0; }
-            save(clock);
-            ui.refresh();
-        }
-
-        private void setTime() {
-            ui.panel(new OrgTimePicker(ui, "Countdown time", seconds, true, value -> {
-                seconds = value;
-                reset();
-            }));
-        }
-
-        private void secondAction() {
-            if (!down && watch.running()) {
-                if (splits.length() >= 999) { ui.note("Lap list full"); return; }
-                splits.put(watch.elapsed(SystemClock.elapsedRealtime()));
-                offset = 0;
-                save(watch);
-                ui.refresh();
-            } else if (down && !timer.running() && timer.elapsed(SystemClock.elapsedRealtime()) == 0) {
-                setTime();
-            } else if (clock.running() || clock.elapsed(SystemClock.elapsedRealtime()) > 0) {
-                ui.confirm(down ? "Reset timer?" : "Reset stopwatch?", this::reset);
-            }
-        }
-
-        private void options() {
-            ui.menu("Timer options", () -> {
-                if (!timer.running()) {
-                    ui.item("Set time", () -> { ui.back(); setTime(); });
-                    if (seconds <= 86400) ui.item("Start in Clock", OrgTimePicker.duration(seconds), () ->
-                            ui.launch(new Intent(AlarmClock.ACTION_SET_TIMER)
-                                    .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
-                                    .putExtra(AlarmClock.EXTRA_SKIP_UI, false)));
-                }
-                ui.item("Reset timer", () -> { ui.back(); reset(); });
-            });
-        }
-
-        public boolean key(int k) {
-            if (exit(k)) ui.back();
-            else if (accept(k) || k == KEYCODE_SPACE) toggle();
-            else if (down && k == KEYCODE_SOFT_LEFT) options();
-            else if (k == KEYCODE_SOFT_LEFT || k == KEYCODE_DPAD_RIGHT) secondAction();
-            else if (!down && (k == KEYCODE_DPAD_UP || k == KEYCODE_DPAD_DOWN)) {
-                int visible = Math.max(1, (h - 88) / 24);
-                offset = Math.max(0, Math.min(splits.length() - visible, offset + (k == KEYCODE_DPAD_DOWN ? 1 : -1)));
-                ui.refresh();
-            } else return false;
-            return true;
-        }
+        save();
     }
 }

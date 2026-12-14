@@ -8,12 +8,17 @@ import static android.view.KeyEvent.*;
 /** A clock time in minutes, or a duration in seconds. */
 final class OrgTimePicker extends OrgPanel {
     private final int[] values, limits;
-    private final IntConsumer save;
+    private final IntConsumer save, system;
     private int field;
     private boolean typing;
 
     OrgTimePicker(Ui ui, String title, int value, boolean duration, IntConsumer save) {
+        this(ui,title,value,duration,save,null);
+    }
+
+    OrgTimePicker(Ui ui,String title,int value,boolean duration,IntConsumer save,IntConsumer system) {
         super(ui, title);
+        this.system=system;
         this.save = save;
         limits = duration ? new int[]{100, 60, 60} : new int[]{24, 60};
         values = new int[limits.length];
@@ -31,9 +36,26 @@ final class OrgTimePicker extends OrgPanel {
         return String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
     }
 
-    public String[] keys() { return new String[]{"Clear", "OK", "Back"}; }
+    public boolean overlay() { return values.length==3; }
+    public String[] keys() { return new String[]{overlay()?"Clock":"Clear", "OK", "Back"}; }
 
     void render(Canvas c) {
+        if (overlay()) {
+            int y=h-133;
+            String dir="themes/"+ui.prefs().getString("theme","Blue Impressions")+"/";
+            ui.art(c,dir+"popup.png",0,y,240,131);
+            ui.lcd(c,title(),MenuType.ROW,10,y+29,218,0xff000000,android.graphics.Paint.Align.LEFT);
+            ui.lcd(c,"HH:MM:SS",MenuType.DETAIL,120,y+85,220,0xff000000,android.graphics.Paint.Align.CENTER);
+            for (int i=0;i<3;i++) {
+                int x=70+i*35;
+                boolean selected=field==i;
+                if (selected) box(c,x,y+98,x+(typing?15:27),y+125,0xff69ceff);
+                String number=selected && typing?Integer.toString(values[i]):String.format(Locale.ROOT,"%02d",values[i]);
+                ui.lcd(c,number,MenuType.ROW,x+1,y+121,30,selected?WHITE:0xff000000,android.graphics.Paint.Align.LEFT);
+                if (i<2) ui.lcd(c,":",MenuType.ROW,x+28,y+121,10,0xff000000,android.graphics.Paint.Align.LEFT);
+            }
+            return;
+        }
         int mid = h / 2, step = values.length == 2 ? 80 : 68;
         int first = (w - step * (values.length - 1)) / 2;
         String label = switch (field) {
@@ -56,15 +78,17 @@ final class OrgTimePicker extends OrgPanel {
 
     public boolean key(int k) {
         if (exit(k)) { ui.back(); return true; }
-        if (accept(k)) {
+        boolean clock=k==KEYCODE_SOFT_LEFT && system!=null;
+        if (accept(k) || clock) {
             int result = 0;
             for (int v : values) result = result * 60 + v;
             if (values.length == 3 && result == 0) {
                 ui.note("Enter a duration");
                 return true;
             }
+            if (clock && result>86400) { ui.note("Clock limit is 24 hours"); return true; }
             ui.back();
-            save.accept(result);
+            (clock?system:save).accept(result);
             return true;
         }
         int n = digit(k);
@@ -77,7 +101,7 @@ final class OrgTimePicker extends OrgPanel {
             }
             values[field] = next;
             typing = !typing && n * 10 < limits[field];
-            if (!typing && field + 1 < values.length) field++;
+            if (!typing) field=(field+1)%values.length;
         } else {
             typing = false;
             switch (k) {

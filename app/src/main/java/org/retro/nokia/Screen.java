@@ -24,7 +24,7 @@ final class Screen extends View {
     private static final int TOP=46, KEYS=26, LIST_TOP=48, LIST_WIDTH=224, SCROLL_X=225;
     private static final int WHITE=Color.WHITE, BLACK=Color.BLACK;
     private final Home a;
-    private final MenuType type;
+    final MenuType type;
     private final Paint pixelArt=new Paint();
     private final Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final LruCache<String,Bitmap> images=new LruCache<>(64);
@@ -155,7 +155,7 @@ final class Screen extends View {
     private void rect(Canvas c,int x,int y,int r,int b,int color) {
         p.setColor(color); c.drawRect(x,y,r,b,p);
     }
-    private void image(Canvas c,String path,int x,int y,int w,int height) {
+    void image(Canvas c,String path,int x,int y,int w,int height) {
         Bitmap b=load(path);
         if (b!=null) c.drawBitmap(b,null,new Rect(x,y,x+w,y+height),pixelArt);
     }
@@ -195,7 +195,7 @@ final class Screen extends View {
             overlay=page;
             java.util.Iterator<Page> it=a.pages.iterator();
             it.next();
-            page=it.next();
+            page=it.hasNext()?it.next():null;
         }
         long elapsed=SystemClock.uptimeMillis()-openingTime;
         if (elapsed>=560 || page==null || !page.title.equals(openingTitle)) openingPage=null;
@@ -206,30 +206,53 @@ final class Screen extends View {
             saver.draw(c,0,0);
             if (running) postInvalidateDelayed(60);
         } else {
-            if (page==null) standby(c);
+            boolean full=page!=null && page.panel!=null && page.panel.fullScreen();
+            if (full) {
+                c.save();
+                page.panel.draw(c,240,h);
+                c.restore();
+            } else if (page==null) standby(c);
             else {
-                image(c,dir+(page.main?"menu":"list")+".png",0,0,240,h);
+                String background=page.panel==null?"":page.panel.background();
+                if (background.isEmpty() || load(background)==null) background=dir+(page.main?"menu":"list")+".png";
+                image(c,background,0,0,240,h);
                 status(c,false);
                 String title=page.panel!=null?page.panel.title():page.title;
                 if (page.main && columns(page)==3 && !labels() && !page.title.equals("Organise"))
                     title=page.rows.get(page.selected).label;
                 type.draw(c,title,MenuType.TITLE,2,40,204,ink,Paint.Align.LEFT);
-                if (!page.rows.isEmpty()) type.draw(c,page.number!=null?page.number:Integer.toString(page.selected+1),
+                if (!page.rows.isEmpty() && !page.title.equals("Notes") && !page.rows.get(0).label.equals("(no notes)")) type.draw(c,page.number!=null?page.number:Integer.toString(page.selected+1),
                         MenuType.TITLE,238,40,32,ink,Paint.Align.RIGHT);
                 if (page.panel!=null) {
+                    if (!page.panel.inputMode().isEmpty()) {
+                        String mode=page.panel.inputMode();
+                        image(c,"art/pencil.png",64,0,30,22);
+                        if (mode.equals("123")) image(c,"art/mode-numbers.png",96,2,28,18);
+                        else if (mode.equals("Abc")) image(c,"art/mode-sentence.png",96,2,28,18);
+                        else {
+                            rect(c,96,2,124,20,0xff009a00);
+                            type.draw(c,mode,MenuType.TIME,110,16,28,WHITE,Paint.Align.CENTER);
+                        }
+                    }
+                    type.draw(c,page.panel.counter(),MenuType.TITLE,239,40,68,ink,Paint.Align.RIGHT);
                     c.save(); c.translate(0,TOP); c.clipRect(0,0,240,h-TOP-KEYS);
                     page.panel.draw(c,240,h-TOP-KEYS); c.restore();
                 } else rows(c,page);
             }
             if (overlay!=null) {
                 rect(c,0,0,240,h,0x99000000);
-                int y=h-KEYS-2-(overlay.question==null?78:129);
-                image(c,popupPath(),0,y,240,h-KEYS-2-y);
+                int count=Math.min(7,overlay.rows.size());
+                int rh=count>=4?32:34;
+                int y=h-KEYS-2-(overlay.question==null?10+count*rh:129);
+                if (overlay.panel!=null) {
+                    c.save(); c.translate(0,TOP); c.clipRect(0,0,240,h-TOP-KEYS);
+                    overlay.panel.draw(c,240,h-TOP-KEYS); c.restore();
+                } else image(c,popupPath(),0,y,240,h-KEYS-2-y);
                 if (overlay.question!=null)
                     type.draw(c,overlay.question,MenuType.ROW,10,y+29,220,BLACK,Paint.Align.LEFT);
-                else for (int i=0;i<overlay.rows.size();i++) {
-                    int top=y+5+i*34;
-                    if (i==overlay.selected) image(c,dir+"bar.png",3,top,220,34);
+                else for (int i=Math.max(0,overlay.selected-count+1),j=0;j<count;i++,j++) {
+                    int top=y+5+j*rh;
+                    if (i==overlay.selected) image(c,dir+"bar.png",3,top,220,rh);
                     type.draw(c,overlay.rows.get(i).label,MenuType.ROW,5,top+24,218,
                             i==overlay.selected && ink!=BLACK?WHITE:ink,Paint.Align.LEFT);
                 }
@@ -242,14 +265,14 @@ final class Screen extends View {
             if (page!=null && page.markable)
                 keys[1]=page.rows.get(page.selected).icon.equals("art/227.png")?"Unmark":"Mark";
             if (page==null) image(c,"art/808.png",0,h-KEYS,240,KEYS);
-            for (int i=0;i<3;i++) {
+            for (int i=0;i<3 && (!full || overlay!=null);i++) {
                 int x=i*80,y=h-KEYS;
                 image(c,"art/"+(817+i)+".png",x,y,80,KEYS);
                 // Zones 0x91, 0xaa and 0xbd have a two-pixel inset and a taller centre.
                 int at=x+(i==0?2:i==1?40:78);
                 Paint.Align align=i==0?Paint.Align.LEFT:i==1?Paint.Align.CENTER:Paint.Align.RIGHT;
                 int keyColor=page==null && ink==BLACK?WHITE:ink;
-                type.draw(c,keys[i],i==1?MenuType.CENTRE:MenuType.TITLE,at,h-(i==1?4:3),76,keyColor,align);
+                type.draw(c,keys[i],i==1?MenuType.CENTRE:MenuType.TITLE,at,h-(i==1?4:3),i==1 && keys[i].length()>7?112:76,keyColor,align);
             }
             if (openingPage!=null) {
                 rect(c,0,0,240,h,0x77000000);
@@ -292,7 +315,8 @@ final class Screen extends View {
         int charge=bat<=0?1:Math.min(4,(bat+24)/25);
         image(c,"art/battery"+charge+".png",38,0,24,22);
         if (idle && headset) image(c,"art/headset.png",64,0,27,22);
-        if (bluetooth) image(c,"art/518.png",idle && headset?92:64,0,22,22);
+        if (bluetooth) image(c,"art/518.png",!idle && a.page()!=null && a.page().panel!=null
+                && !a.page().panel.inputMode().isEmpty()?126:idle && headset?92:64,0,22,22);
         if (idle) {
             String t=time();
             type.draw(c,t,MenuType.CLOCK,240,33,64,ink==BLACK?0xff848284:ink,Paint.Align.RIGHT);
@@ -379,11 +403,16 @@ final class Screen extends View {
                         MenuType.GRID,x+37,y+78,74,color,Paint.Align.CENTER);
                 continue;
             }
+            if (row.label.equals("(no notes)") && row.icon==null && n==1) {
+                type.draw(c,row.label,MenuType.ROW,112,top+23,220,ink,Paint.Align.CENTER);
+                continue;
+            }
             if (selected && page.moving) rect(c,0,top,LIST_WIDTH,top+rh,0x80ffffff);
             else if (selected) image(c,dir+"bar.png",0,top,LIST_WIDTH,rh);
             if (profiles) { // 0x130f
-                if (page.markable) image(c,row.icon,2,top+5,24,24);
-                type.draw(c,row.label,MenuType.ROW,page.markable?29:2,top+23,page.markable?193:220,color,Paint.Align.LEFT);
+                boolean icon=page.markable || (page.title.equals("New note") && row.icon!=null);
+                if (icon) image(c,row.icon,2,top+5,24,24);
+                type.draw(c,row.label,MenuType.ROW,icon?29:2,top+23,icon?193:220,color,Paint.Align.LEFT);
             } else if (folders) { // 0x17e3
                 boolean suite=row.icon!=null && row.icon.startsWith("icons/");
                 if (suite) image(c,row.icon,6,top+4,48,48);
@@ -395,8 +424,9 @@ final class Screen extends View {
                 if (row.action==null) c.saveLayerAlpha(0,top,46,top+rh,70);
                 image(c,row.icon,1,top+8,43,43);
                 if (row.action==null) c.restore();
-                type.draw(c,row.label,MenuType.ROW,48,top+25,174,color,Paint.Align.LEFT);
-                if (page.title.equals("Organiser") || page.title.equals("Messaging"))
+                int left=row.icon==null?2:48;
+                type.draw(c,row.label,MenuType.ROW,left,top+25,222-left,color,Paint.Align.LEFT);
+                if (row.icon==null || page.title.equals("Organiser") || page.title.equals("Messaging"))
                     type.draw(c,row.detail,MenuType.DETAIL,222,top+48,172,color,Paint.Align.RIGHT);
                 else type.draw(c,row.detail,MenuType.DETAIL,50,top+48,172,color,Paint.Align.LEFT);
             } else { // 0x1654 for icon and detail, with a single-line fallback
@@ -407,7 +437,7 @@ final class Screen extends View {
                 if (!row.detail.isEmpty()) label(c,row.detail,left,top+43,14,false,color,LIST_WIDTH-left,false);
             }
         }
-        if (total>1) {
+        if (total>1 || (page.compact && total==1)) {
             // Even with three visible rows, the firmware reserves a fourth grid step.
             int steps=cols==3?Math.max(4,total):total;
             int thumb=Math.max(12,span/steps), y=LIST_TOP+span*line/steps;

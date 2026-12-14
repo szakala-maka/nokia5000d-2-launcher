@@ -33,12 +33,14 @@ The launcher is designed for a physical keypad like the Qin F22. Version 0.4.0 r
 | Editing | Press 2 to 9 repeatedly for letters, 0 for space and 1 for punctuation. Use * for symbols and # for case and numbers |
 | Editing | Centre accepts. Clear deletes. Hold Clear to erase the field. Options includes Cancel. Escape cancels on a keyboard |
 | Calculator | Up adds, Down subtracts, Left multiplies, Right divides. Centre evaluates. # enters decimals and * opens functions |
-| Converter | * enters decimals and # changes sign |
+| Converter | Up and Down change direction. Centre chooses the units. # enters decimals and * changes sign |
 | Games | D-pad, centre, numbers and softkeys. Hold Back or press Escape to exit |
 
 Settings includes nine bundled themes and custom wallpaper. New installations use the original Blue Impressions wallpaper. For the dotted background from the handset photograph, open **Settings → Display → Wallpaper → Dots on black**. Explicit theme and wallpaper choices survive upgrades. All seven content images specify the labelled grid and the same first ten Go to entries. The grid order, header, scrolling and softkeys follow handset photos and the booted 03.50 firmware. The UI expands vertically on tall screens. Menu options include **List**, **Grid** and **Grid with labels**. To rearrange the menu, choose **Options > Organise**, select Move, use the D-pad and confirm with OK. Choose Done and Yes to save. The Go to menu has Select options and Organise. The firmware exposed a tenth Net monitor item during simulated boot. Enable its Android counterpart under **Settings > Phone**. It shows the operator and mobile data totals since boot.
 
 The Applications screen has Games and Collection folders. The size labels reproduce the original 03.50 folder readings. Both folders start with Nokia.com. Find Calculator in Organiser. Press Up on standby for Android apps, or use Applications > Options. Profile selection changes the label on standby. Personalise opens Android sound settings. System audio modes are not changed automatically.
+
+**Organiser** includes month and week calendars, local notes and tasks, split and lap timing, a countdown and three calculator modes. **Applications → Collection → Converter** has the 58 original conversions and supports custom pairs. Currency rates are historical and can be edited. See the [firmware comparisons and keypad guide](docs/organiser.md).
 
 **Applications → Games** opens Backgammon II, City Bloxx and Snake III. The [compatibility layer](docs/jme.md) runs only these three bundled games using their translated original code and artwork. The 240 x 320 game display is scaled proportionally and centred with no controls over the artwork. Bluetooth multiplayer, SMS and network services are unavailable.
 

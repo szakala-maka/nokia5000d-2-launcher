@@ -40,16 +40,23 @@ final class HandsetText implements Ui.Panel {
     private boolean phone() { return (input&TYPE_MASK_CLASS)==TYPE_CLASS_PHONE; }
     boolean editing() { return done!=null; }
     public String title() { return title; }
+    private boolean timer() { return editing() && title.equals("Countdown timer"); }
+    private boolean notes() { return editing() && title.equals("Notes"); }
+    private int limit() { return timer()?12:notes()?3000:Integer.MAX_VALUE; }
+    public String counter() { return timer() || notes()?Integer.toString(Math.max(0,limit()-buffer.length())):""; }
+    public String inputMode() { return timer() || notes()?MODES[mode]:""; }
     public String[] keys() {
         if (yes!=null) return new String[]{"","Yes","No"};
         if (!editing()) return new String[]{"","OK","Back"};
-        return new String[]{"Options","OK",buffer.length()==0?"Back":"Clear"};
+        String center=timer()?"Start":notes()?(buffer.length()==0?"":"Save"):"OK";
+        return new String[]{"Options",center,buffer.length()==0?"Back":"Clear"};
     }
     private void redraw() { a.screen.invalidate(); }
     public void close() { last=-1; a.screen.removeCallbacks(commit); }
     void clear() { close(); buffer.setLength(0); cursor=first=0; redraw(); }
 
     private void add(String s) {
+        if (s.length()>limit()-buffer.length()) { a.note("Text full"); return; }
         buffer.insert(cursor,s);
         cursor+=s.length();
         redraw();
@@ -61,6 +68,7 @@ final class HandsetText implements Ui.Panel {
             buffer.deleteCharAt(--cursor);
             cycle=(cycle+1)%LETTERS[n].length();
         } else {
+            if (buffer.length()>=limit()) { close(); a.note("Text full"); return; }
             cycle=0;
             int k=cursor;
             while (k>0 && buffer.charAt(k-1)==' ') k--;
@@ -100,7 +108,12 @@ final class HandsetText implements Ui.Panel {
             final String symbols=".,?!:;'-\"()@/_*+&#%=<>[]{}\\|~^$€£";
             int index;
             public String title() { return "Symbols"; }
-            public String[] keys() { return new String[]{"","Use","Back"}; }
+            private boolean timer() { return editing() && title.equals("Countdown timer"); }
+    private boolean notes() { return editing() && title.equals("Notes"); }
+    private int limit() { return timer()?12:notes()?3000:Integer.MAX_VALUE; }
+    public String counter() { return timer() || notes()?Integer.toString(Math.max(0,limit()-buffer.length())):""; }
+    public String inputMode() { return timer() || notes()?MODES[mode]:""; }
+    public String[] keys() { return new String[]{"","Use","Back"}; }
             public void draw(Canvas c,int w,int h) {
                 for (int i=0;i<symbols.length();i++) {
                     int x=4+(i%7)*33,y=5+(i/7)*32;
@@ -166,7 +179,7 @@ final class HandsetText implements Ui.Panel {
         close();
         switch (k) {
             case KEYCODE_SOFT_LEFT -> options();
-            case KEYCODE_DPAD_CENTER -> { a.back(); done.accept(buffer.toString()); }
+            case KEYCODE_DPAD_CENTER -> { if (!notes() || buffer.length()>0) { a.back(); done.accept(buffer.toString()); } }
             case KEYCODE_SOFT_RIGHT,KEYCODE_DEL -> {
                 if (buffer.length()==0 && k==KEYCODE_SOFT_RIGHT) a.back();
                 else if (cursor>0) {
@@ -210,7 +223,17 @@ final class HandsetText implements Ui.Panel {
     public void draw(Canvas c,int w,int h) {
         wrap();
         int y=22, ink=a.screen.ink(), current=line();
-        if (editing()) {
+        if (timer()) {
+            a.art(c,"themes/"+a.get("theme","Blue Impressions")+"/popup.png",0,h-136,w,134);
+            ink=0xff000000;
+            a.lcd(c,"Note for timer:",MenuType.ROW,10,h-104,220,ink,Paint.Align.LEFT);
+            y=h-25;
+        } else if (notes()) {
+            pen.setColor(0xffffffff);
+            c.drawRect(0,2,w,h-34,pen);
+            ink=0xff000000;
+            h-=34;
+        } else if (editing()) {
             a.text(c,MODES[mode],6,17,15,true,ink);
             String count=Integer.toString(buffer.length());
             a.text(c,count,w-7-a.width(count,15,false),17,15,false,ink);

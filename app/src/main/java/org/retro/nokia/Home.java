@@ -112,9 +112,24 @@ public final class Home extends Activity implements Ui {
     public void panel(Panel custom) {
         Page p=new Page(custom.title());
         p.panel=custom;
+        p.overlay=custom.overlay();
         pages.push(p);
         refresh();
     }
+    public void compact(String title,Runnable build) {
+        menu(title,build);
+        page().compact=true;
+    }
+    public void markable() { page().markable=true; }
+    public int selection() { return page().selected; }
+    public void options(Runnable build) {
+        compact("Options",build);
+        page().overlay=true;
+    }
+    public void lcd(Canvas c,String s,int face,int x,int baseline,int width,int color,Paint.Align align) {
+        screen.type.draw(c,s,face,x,baseline,width,color,align);
+    }
+    public void art(Canvas c,String path,int x,int y,int w,int h) { screen.image(c,path,x,y,w,h); }
     public void item(String label,Runnable action) { item(label,"",action); }
     public void item(String label,String detail,Runnable action) {
         icon(Menus.art(label),label,detail,action);
@@ -124,6 +139,9 @@ public final class Home extends Activity implements Ui {
     }
     public void soft(String left,Runnable options,String center) {
         Page p=page(); p.left=left; p.options=options; p.center=center;
+    }
+    public void refreshMenu(String title) {
+        if (page()!=null && page().title.equals(title)) refresh();
     }
     public void refresh() {
         if (Looper.myLooper()!=Looper.getMainLooper()) { screen.post(this::refresh); return; }

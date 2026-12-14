@@ -1,99 +1,118 @@
 package org.retro.nokia;
 
 import java.math.BigDecimal;
-import java.math.MathContext;
 import java.math.RoundingMode;
 
-/** Four-function pocket calculator with immediate execution. */
+/** Calc2 standard display. Keep the two operands for Clear after an equals. */
 final class OrgArithmetic {
-    private static final MathContext PRECISION = new MathContext(12, RoundingMode.HALF_UP);
-    private BigDecimal left;
-    private String operator = "";
-    private String entry = "0";
-    private boolean fresh = true, error;
+    String left = "", op = "", entry = "", result = "", memory = "";
 
-    String display() { return entry; }
+    String display() { return !result.isEmpty() ? result : entry.isEmpty() ? "0" : entry; }
+    boolean waitingForOperand() { return !op.isEmpty() && entry.isEmpty(); }
+    boolean canClear() { return !op.isEmpty() || !entry.isEmpty(); }
+    String pending() { return op.isEmpty() ? "" : left + " " + op; }
 
-    boolean waitingForOperand() { return fresh && !operator.isEmpty(); }
-
-    boolean canClear() { return !operator.isEmpty() || !entry.equals("0"); }
-
-    String pending() {
-        return operator.isEmpty() ? "" : format(left) + " " + operator;
+    static String format(double value, int width) {
+        if (!Double.isFinite(value)) throw overflow(width);
+        BigDecimal n = BigDecimal.valueOf(value);
+        int whole = Math.max(1, n.precision() - n.scale()) + (value < 0 ? 1 : 0);
+        String s = n.setScale(Math.max(0, width - whole - 1), RoundingMode.HALF_UP)
+                .stripTrailingZeros().toPlainString();
+        if (s.length() > width) throw overflow(width);
+        return s;
     }
 
-    private static String format(BigDecimal value) {
-        BigDecimal stripped = value.stripTrailingZeros();
-        if (Math.abs(stripped.scale()) > 999) throw new ArithmeticException();
-        String plain = stripped.toPlainString();
-        return plain.length() <= 15 ? plain : stripped.toString();
+    static ArithmeticException overflow(int width) {
+        return new ArithmeticException("Maximum result is " + width + " digits");
     }
 
-    private void clear() {
-        entry = "0";
-        operator = "";
-        fresh = true;
-        error = false;
+    static double divide(double x, double y) {
+        if (y == 0) throw new ArithmeticException("Cannot divide by zero");
+        return x / y;
+    }
+
+    static double root(double x) {
+        if (x < 0) throw new ArithmeticException("Number must be positive");
+        return Math.sqrt(x);
+    }
+
+    static String append(String value, String digit, int limit) {
+        if (value.length() >= limit) return value;
+        if (digit.equals(".")) {
+            if (value.contains(".") || value.length() + 1 == limit) return value;
+            return value.isEmpty() ? "0." : value + ".";
+        }
+        return value.equals("0") ? digit : value + digit;
+    }
+
+    private void reset(String next) {
+        left = op = result = "";
+        entry = next;
+    }
+
+    private String evaluate() {
+        double a = Double.parseDouble(left), b = Double.parseDouble(entry);
+        return format(switch (op) {
+            case "+" -> a + b;
+            case "-" -> a - b;
+            case "x" -> a * b;
+            case "/" -> divide(a, b);
+            default -> throw new IllegalStateException(op);
+        }, 10);
     }
 
     void press(String key) {
-        if (error || key.equals("C")) clear();
-        try {
-            switch (key) {
-                case "C" -> { }
-                case "Del" -> {
-                    if (waitingForOperand()) {
-                        operator = "";
-                        break;
-                    }
-                    entry = fresh ? "" : entry.substring(0, entry.length() - 1);
-                    fresh = entry.isEmpty() || entry.equals("-");
-                    if (fresh) entry = operator.isEmpty() ? "0" : format(left);
-                }
-                case "+/-" -> {
-                    if (fresh && !operator.isEmpty()) entry = "0";
-                    entry = entry.startsWith("-") ? entry.substring(1) : "-" + entry;
-                    fresh = entry.contains("E");
-                }
-                case "%" -> {
-                    BigDecimal part = new BigDecimal(entry).movePointLeft(2);
-                    if (operator.equals("+") || operator.equals("-")) part = left.multiply(part, PRECISION);
-                    entry = format(part);
-                    if (!operator.isEmpty()) calculate(part);
-                    operator = "";
-                    fresh = true;
-                }
-                case "+", "-", "x", "/", "=" -> {
-                    if (!operator.isEmpty() && !fresh) calculate(new BigDecimal(entry));
-                    left = new BigDecimal(entry);
-                    operator = key.equals("=") ? "" : key;
-                    fresh = true;
-                }
-                default -> {
-                    if (fresh) entry = "0";
-                    fresh = false;
-                    if (key.equals(".")) {
-                        if (!entry.contains(".")) entry += ".";
-                    } else if (entry.replace("-", "").replace(".", "").length() < 12) {
-                        if (entry.equals("0") || entry.equals("-0")) entry = entry.replace("0", "");
-                        entry += key;
-                    }
+        switch (key) {
+            case "C" -> reset("");
+            case "Del" -> {
+                if (!result.isEmpty()) result = "";
+                else if (waitingForOperand()) reset(left);
+                else if (!entry.isEmpty()) {
+                    entry = entry.substring(0, entry.length() - 1);
+                    if (entry.equals("-")) entry = "";
                 }
             }
-        } catch (ArithmeticException bad) {
-            clear();
-            entry = "Error";
-            error = true;
+            case "MS" -> {
+                if (!entry.isEmpty()) memory = Double.parseDouble(display()) == 0 ? "" : display();
+            }
+            case "MR" -> {
+                if (memory.isEmpty()) return;
+                if (!result.isEmpty()) reset(memory);
+                else entry = memory;
+            }
+            case "=" -> {
+                if (!op.isEmpty() && !entry.isEmpty() && result.isEmpty()) {
+                    result = evaluate();
+                    entry = format(Double.parseDouble(entry), 10);
+                }
+            }
+            case "+", "-", "x", "/" -> {
+                if (!canClear()) return;
+                if (!result.isEmpty()) left = result;
+                else if (op.isEmpty()) left = format(Double.parseDouble(entry), 10);
+                else if (!entry.isEmpty()) left = evaluate();
+                op = key;
+                entry = result = "";
+            }
+            case "±", "+/-", "%", "x²", "√", "1/x" -> {
+                if (entry.isEmpty()) return;
+                String value = display();
+                double n = Double.parseDouble(value);
+                String next = switch (key) {
+                    case "%" -> format(n / 100, 10);
+                    case "x²" -> format(n * n, 10);
+                    case "√" -> format(root(n), 10);
+                    case "1/x" -> format(divide(1, n), 10);
+                    default -> n == 0 ? "0" : value.startsWith("-") ? value.substring(1) : "-" + value;
+                };
+                if (next.length() > 10) throw overflow(10);
+                if (!result.isEmpty()) reset(next);
+                else entry = next;
+            }
+            default -> {
+                if (!result.isEmpty()) reset("");
+                entry = append(entry, key, 10);
+            }
         }
-    }
-
-    private void calculate(BigDecimal right) {
-        entry = format(switch (operator) {
-            case "+" -> left.add(right, PRECISION);
-            case "-" -> left.subtract(right, PRECISION);
-            case "x" -> left.multiply(right, PRECISION);
-            case "/" -> left.divide(right, PRECISION);
-            default -> right;
-        });
     }
 }
