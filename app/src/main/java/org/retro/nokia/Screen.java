@@ -241,6 +241,7 @@ final class Screen extends View {
             java.util.Iterator<Page> it=a.pages.iterator();
             it.next();
             page=it.hasNext()?it.next():null;
+            if (page!=null && page.panel instanceof CommsDial) page=null;
         }
         long elapsed=SystemClock.uptimeMillis()-openingTime;
         if (elapsed>=560 || page==null || !page.title.equals(openingTitle)) openingPage=null;
@@ -253,7 +254,7 @@ final class Screen extends View {
                 c.save();
                 page.panel.draw(c,240,h);
                 c.restore();
-            } else if (page==null) standby(c);
+            } else if (page==null || (overlay!=null && overlay.panel instanceof CommsDial)) standby(c);
             else {
                 String background=page.panel==null?"":page.panel.background();
                 if (background.isEmpty() || load(background)==null) background=dir+(page.main?"menu":"list")+".png";
@@ -461,7 +462,7 @@ final class Screen extends View {
             if (selected && page.moving) rect(c,0,top,LIST_WIDTH,top+rh,0x80ffffff);
             else if (selected) image(c,dir+"bar.png",0,top,LIST_WIDTH,rh);
             if (profiles) { // 0x130f
-                boolean icon=page.markable || ((page.title.equals("New note") || page.title.equals("Bookmarks") ||
+                boolean icon=page.markable || ((page.title.equals("New note") || page.title.equals("Create message") || page.title.equals("Bookmarks") ||
                         page.title.startsWith("Folder: ")) && row.icon!=null);
                 if (icon) image(c,row.icon,2,top+5,24,24);
                 type.draw(c,row.label,MenuType.ROW,icon?29:2,top+23,icon?193:220,color,Paint.Align.LEFT);

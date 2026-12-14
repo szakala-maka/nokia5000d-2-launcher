@@ -54,6 +54,7 @@ final class Organiser {
     void close() { timers.close(); watch.close(); }
 
     void alarm() { ui.panel(new OrgAlarm(ui)); }
+    void countdown() { timers.countdown(); }
 
     private static final String[] TYPES={"Reminder","Meeting","Call","Birthday","Anniversary","Memo"};
     private static final String[] ICONS={"reminder","18","665","75","anniversary","664"};

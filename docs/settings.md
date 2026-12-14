@@ -29,7 +29,7 @@ From the default menu choose **4 → 1**. General, Silent, Meeting, Outdoor, My 
 
 Use Up and Down to move between fields. Left and Right cycle choices. Centre saves. On the profile name field use Left or Right to open the editor. General has a fixed name. In Ringing tone, choose Open Gallery and press Centre to browse the bundled tones. The left softkey plays the selected tone. **Settings → Tones** edits the active profile.
 
-Keypad and end-of-list sounds use Android sound effects when the system allows them. Application tones affects the three bundled games when opened. Timed changes during gameplay take effect on the next launch. Profile names and alert preferences stay in the launcher. Android controls notifications, vibration, incoming calls, system volume, caller filtering and system ringtones. For system audio use **Tones → Options → Android sound settings**.
+Keypad and end-of-list sounds use synthesized samples, independent of Android touch sounds. Use media volume and a normal ringer mode. Select Tones and press Down seven times for the keypad level. Left and Right set 0 through 3. Press Save. Application tones affects the three bundled games when opened. Timed changes during gameplay take effect on the next launch. Profile names and alert preferences stay in the launcher. Android controls notifications, vibration, incoming calls, system volume, caller filtering and system ringtones. For system audio use **Tones → Options → Android sound settings**.
 
 ## Display
 

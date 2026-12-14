@@ -38,30 +38,29 @@ final class CommsDial implements Ui.Panel {
     }
 
     @Override public String title() { return "Enter number"; }
+    @Override public boolean overlay() { return true; }
     @Override public String[] keys() {
-        return new String[]{"Options","Call",number.isEmpty()?"Back":"Clear"};
+        return new String[]{"Options",number.isEmpty()?"":"Save",number.isEmpty()?"Back":"Clear"};
     }
 
     @Override public void draw(Canvas c, int w, int h) {
-        int ink=ui.ink();
-        int size=34;
-        while (size>19 && ui.width(number,size,true)>w-16) size--;
-        int count=number.length()<=16?16:18;
-        while (count>1 && ui.width("888888888888888888".substring(0,count),size,true)>w-16) count--;
-        int lines=Math.max(1,(number.length()+count-1)/count);
-        int y=h-14-(lines-1)*(size+4);
-        Paint paint=new Paint();
-        paint.setColor(ink);
-        for (int i=0;i<lines;i++) {
-            int start=i*count,end=Math.min(start+count,number.length());
+        ((Home)ui).screen.popup(c,h-126,122);
+        int size=number.length()<=16?50:number.length()<=24?32:22;
+        int count=size==50?8:size==32?12:16;
+        int last=Math.min(3,Math.max(0,(number.length()-1)/count));
+        int step=size+3;
+        for(int i=0;i<=last;i++) {
+            int end=number.length()-i*count,start=Math.max(0,end-count);
             String line=number.substring(start,end);
-            float x=w-8-ui.width(line,size,true);
-            ui.text(c,line,x,y,size,true,ink);
-            if (cursor>=start && (cursor<end || (cursor==end && i==lines-1))) {
-                float caret=x+ui.width(number.substring(start,cursor),size,true);
-                c.drawRect(caret,y-size+2,caret+1.5f,y+2,paint);
+            int y=h-20-i*step;
+            int face=size;
+            while(face>14 && ui.width(line,face,false)>216) face--;
+            float x=w-10-ui.width(line,face,false);
+            ui.text(c,line,x,y,face,false,0xff000000);
+            if(cursor>=start && cursor<end) {
+                float at=x+ui.width(number.substring(start,cursor),face,false);
+                c.drawRect(at,y-face+4,at+2,y+4,new Paint());
             }
-            y+=size+4;
         }
     }
 
@@ -89,17 +88,20 @@ final class CommsDial implements Ui.Panel {
         });
     }
 
+    private void option(String label,Runnable action) {
+        ui.item(label,()->{ui.back();action.run();});
+    }
     private void options() {
-        ui.menu("Options", () -> {
-            ui.item("Call", () -> comms.call(number));
-            if (number.length()==1 && number.charAt(0)>='2' && number.charAt(0)<='9') {
-                ui.item("Speed dial " + number, () -> { ui.back(); comms.speedDial(number); });
-            }
-            ui.item("Write message", () -> comms.write(number));
-            ui.item("Save contact", () -> comms.saveContact(number));
-            ui.item("Edit number", () -> { ui.back(); edit(); });
-            ui.item("Insert +", () -> { ui.back(); insert('+'); });
-            ui.item("Clear all", () -> { clear(); ui.back(); });
+        ui.options(()->{
+            option("Add to contact",()->comms.saveContact(number));
+            option("Send message",()->comms.write(number));
+            option("Countdown timer",()->((Home)ui).menus.org.countdown());
+            option("Call",()->comms.call(number));
+            if (number.length()==1 && number.charAt(0)>='2' && number.charAt(0)<='9')
+                option("Speed dial "+number,()->comms.speedDial(number));
+            option("Edit number",this::edit);
+            option("Insert +",()->insert('+'));
+            option("Clear all",this::clear);
         });
     }
 
@@ -128,7 +130,7 @@ final class CommsDial implements Ui.Panel {
                 break;
             case KeyEvent.KEYCODE_POUND: insert('#'); break;
             case KeyEvent.KEYCODE_PLUS: insert('+'); break;
-            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_DPAD_CENTER: if (!number.isEmpty()) comms.saveContact(number); break;
             case KeyEvent.KEYCODE_CALL: comms.call(number); break;
             case KeyEvent.KEYCODE_DPAD_UP: cursor=0; break;
             case KeyEvent.KEYCODE_DPAD_DOWN: cursor=number.length(); break;

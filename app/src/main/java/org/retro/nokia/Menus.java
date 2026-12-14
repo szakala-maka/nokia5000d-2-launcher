@@ -256,6 +256,8 @@ final class Menus {
             a.item("Net monitor",a.get("netMonitor","Off"),()->choose("Net monitor","netMonitor","Off","On"));
             a.item("Android settings",()->system(Settings.ACTION_SETTINGS));
             a.item("Default home app",()->system(Settings.ACTION_HOME_SETTINGS));
+            a.item("Default phone app",()->HandsetRoles.settings(a,true));
+            a.item("Default SMS app",()->HandsetRoles.settings(a,false));
             a.item("Android Apps",this::apps);
             a.item("Phone details",()->a.info("Nokia 5000d-2","V 03.50 EJ\n11-04-08\nRM-362\n\nNative Android launcher with additional V 05.45 themes and media"));
         });

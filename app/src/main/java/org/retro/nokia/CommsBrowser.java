@@ -1,12 +1,12 @@
 package org.retro.nokia;
 
 import android.Manifest;
-import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.ContentUris;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
-import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
@@ -20,18 +20,17 @@ import android.provider.Telephony.Sms;
 import android.text.InputType;
 
 import java.text.DateFormat;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
-import java.util.function.Function;
+import java.util.function.Predicate;
 
 /** Provider reads are scoped to a menu. Only an explicit selection leaves the browser. */
 final class CommsBrowser {
-    private static final int LIMIT = 50;
+    private int contactRevision, smsRevision;
     static final String SURNAME_FIRST = "comms.surnameFirst";
     private final Ui ui;
     private final Comms comms;
@@ -56,51 +55,72 @@ final class CommsBrowser {
         return DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(millis));
     }
 
+    void saveContact(String number) {
+        edit(new ContactEditor.Entry(number == null ? "" : number, 0, 0, 0, null));
+    }
+
+    private void edit(ContactEditor.Entry entry) {
+        new ContactEditor(ui, worker, () -> contactRevision++, entry).open();
+    }
+
     void names(String filter, Consumer<String> picked) {
+        phones("Names", filter, picked, null);
+    }
+
+    private void phones(String title, String filter, Consumer<String> picked, String contactId) {
         boolean surname = ui.prefs().getBoolean(SURNAME_FIRST, false);
-        new Page("Names", Manifest.permission.READ_CONTACTS, "Contacts", comms::openContacts) {
-            volatile String search = filter;
+        new Page(title, Manifest.permission.READ_CONTACTS, "Contacts", "Find contact") {
+            { search = filter == null ? "" : filter; }
+            boolean starred;
 
             @Override void tools() {
-                ui.item("Search", search, () -> ui.edit("Find contact", search, InputType.TYPE_CLASS_TEXT, input -> {
-                    search = input.trim();
-                    reload();
-                }));
-                if (!search.isEmpty()) ui.item("Show all", () -> { search = ""; reload(); });
+                if (contactId == null) {
+                    option(starred ? "All names" : "Favourites", () -> {
+                        starred = !starred;
+                        go(0);
+                    });
+                    if (picked == null) option("Add new", () -> saveContact(""));
+                }
             }
 
-            @Override List<Row> query(CancellationSignal token) {
-                String term = search;
-                Uri uri = term.isEmpty() ? Phone.CONTENT_URI : Uri.withAppendedPath(
-                        Phone.CONTENT_FILTER_URI, Uri.encode(term));
-                uri = uri.buildUpon().appendQueryParameter(ContactsContract.LIMIT_PARAM_KEY,
-                        Integer.toString(LIMIT)).build();
-                String nameColumn = surname ? Phone.DISPLAY_NAME_ALTERNATIVE : Phone.DISPLAY_NAME_PRIMARY;
+            @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
+                String name = surname ? Phone.DISPLAY_NAME_ALTERNATIVE : Phone.DISPLAY_NAME_PRIMARY;
                 String sort = surname ? Phone.SORT_KEY_ALTERNATIVE : Phone.SORT_KEY_PRIMARY;
-                return read(token, uri, new String[]{nameColumn, Phone.NUMBER,
-                        Phone.CONTACT_ID, Phone.LOOKUP_KEY}, null, null, sort + " ASC", c -> {
-                    String number = value(c, 1);
-                    String name = c.isNull(0) ? number : c.getString(0);
-                    Uri contact = ContactsContract.Contacts.getLookupUri(c.getLong(2), value(c, 3));
-                    return new Row(name, number, () -> {
-                        if (picked == null) person(name, number, contact);
-                        else if (Comms.smsNumber(CommsDial.normalize(number))) {
-                            ui.back();
-                            picked.accept(number);
-                        } else ui.note("Invalid phone number");
+                scan(token, Phone.CONTENT_URI, new String[]{name, Phone.NUMBER, Phone._ID, Phone.TYPE,
+                        Phone.LABEL}, contactId != null ? Phone.CONTACT_ID + " = ?" :
+                        starred ? Phone.STARRED + " = 1" : null, contactId == null ? null : new String[]{contactId},
+                        sort + " ASC, " + Phone._ID + " ASC", page.takeOffset(), c -> {
+                    String number = value(c, 1), display = value(c, 0);
+                    if (!page.person(number, display)) return true;
+                    return page.add(() -> {
+                        String id = value(c, 2);
+                        String label = display.isEmpty() ? number : display;
+                        String detail = phoneLabel(c, 3, 4) + "  " + number;
+                        return new Row(label, detail, () -> {
+                            if (picked == null) person(id);
+                            else if (Comms.smsNumber(CommsDial.normalize(number))) {
+                                ui.back();
+                                picked.accept(number);
+                            } else ui.note("Invalid phone number");
+                        });
                     });
                 });
             }
         }.open();
     }
 
+    private String phoneLabel(Cursor c, int type, int label) {
+        return Phone.getTypeLabel(ui.activity().getResources(), c.getInt(type), value(c, label)).toString();
+    }
+
     void groups() {
-        new Page("Groups", Manifest.permission.READ_CONTACTS, "Contacts", comms::openContacts) {
-            @Override List<Row> query(CancellationSignal token) {
-                return read(token, Groups.CONTENT_URI, new String[]{Groups._ID, Groups.TITLE},
-                        Groups.DELETED + " = 0", null, Groups.TITLE + " ASC", c -> {
+        new Page("Groups", Manifest.permission.READ_CONTACTS, "Contacts", "Find group") {
+            @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
+                scan(token, Groups.CONTENT_URI, new String[]{Groups._ID, Groups.TITLE},
+                        Groups.DELETED + " = 0", null, Groups.TITLE + " ASC, " + Groups._ID + " ASC", c -> {
                     String id = value(c, 0), title = value(c, 1);
-                    return new Row(title, "", () -> members(id, title));
+                    return !page.person("", title) || page.add(() ->
+                            new Row(title, "", () -> members(id, title)));
                 });
             }
         }.open();
@@ -108,38 +128,64 @@ final class CommsBrowser {
 
     private void members(String id, String group) {
         boolean surname = ui.prefs().getBoolean(SURNAME_FIRST, false);
-        new Page(group, Manifest.permission.READ_CONTACTS, "Contacts", comms::openContacts) {
-            @Override List<Row> query(CancellationSignal token) {
+        new Page(group, Manifest.permission.READ_CONTACTS, "Contacts", "Find contact") {
+            @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
                 String display = surname ? Data.DISPLAY_NAME_ALTERNATIVE : Data.DISPLAY_NAME_PRIMARY;
-                return read(token, Data.CONTENT_URI, new String[]{display, Data.CONTACT_ID, Data.LOOKUP_KEY},
+                HashSet<String> seen = new HashSet<>();
+                scan(token, Data.CONTENT_URI, new String[]{display, Data.CONTACT_ID},
                         Data.MIMETYPE + " = ? AND " + GroupMembership.GROUP_ROW_ID + " = ?",
-                        new String[]{GroupMembership.CONTENT_ITEM_TYPE, id}, display + " ASC", c -> {
-                    Uri contact = ContactsContract.Contacts.getLookupUri(c.getLong(1), value(c, 2));
-                    return new Row(value(c, 0), "View contact",
-                            () -> ui.launch(new Intent(Intent.ACTION_VIEW, contact)));
+                        new String[]{GroupMembership.CONTENT_ITEM_TYPE, id},
+                        display + " ASC, " + Data.CONTACT_ID + " ASC", c -> {
+                    String name = value(c, 0), contactId = value(c, 1);
+                    return !seen.add(contactId) || !page.person("", name) || page.add(() ->
+                            new Row(name, "Phone numbers", () -> phones(name, "", null, contactId)));
                 });
             }
         }.open();
     }
 
-    private void person(String name, String number, Uri contact) {
-        ui.menu(name, () -> {
-            ui.item("Phone number", number, () -> ui.info(name, number));
-            actions(number, false);
-            if (contact != null) {
-                ui.item("View contact", () -> ui.launch(new Intent(Intent.ACTION_VIEW, contact)));
-                ui.item("Edit contact", () -> ui.launch(new Intent(Intent.ACTION_EDIT, contact)));
+    private void person(String id) {
+        new Page("Contact details", Manifest.permission.READ_CONTACTS, "Contacts", null) {
+            @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
+                scan(token, Phone.CONTENT_URI, new String[]{Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER,
+                        Phone.CONTACT_ID, Phone.LOOKUP_KEY, Phone.TYPE, Phone.LABEL, Phone._ID,
+                        Phone.RAW_CONTACT_ID, Phone.DATA_VERSION}, Phone._ID + " = ?", new String[]{id},
+                        null, c -> {
+                    String name = value(c, 0), number = value(c, 1), contactId = value(c, 2);
+                    Uri uri = ContactsContract.Contacts.getLookupUri(c.getLong(2), value(c, 3));
+                    String type = phoneLabel(c, 4, 5);
+                    ContactEditor.Entry entry = new ContactEditor.Entry(number, c.getLong(6),
+                            c.getLong(7), c.getLong(8), uri);
+                    entry.loadName(ui.activity().getContentResolver(), token);
+                    page.rows.add(new Row(name.isEmpty() ? type : name, number,
+                            () -> ui.info("Details", name + "\n" + type + "\n" + number)));
+                    actions(page.rows, number, false);
+                    page.rows.add(new Row("Edit contact", name, () -> edit(entry)));
+                    page.rows.add(new Row("All numbers", name, () -> phones(name, "", null, contactId)));
+                    if (uri != null) page.rows.add(new Row("View in Android", "",
+                            () -> ui.launch(new Intent(Intent.ACTION_VIEW, uri))));
+                    return false;
+                });
             }
-        });
+        }.open();
     }
 
-    private void actions(String address, boolean save) {
+    private void actions(List<Row> rows, String address, boolean save) {
         String number = CommsDial.normalize(address);
         if (number.isEmpty() || number.equals("+")) return;
-        ui.item("Call", () -> comms.call(number));
-        if (Comms.smsNumber(number)) ui.item("Write message", () -> comms.write(number));
-        ui.item("Edit number", () -> comms.dial(number));
-        if (save) ui.item("Save contact", () -> comms.saveContact(number));
+        rows.add(new Row("Call", number, () -> comms.call(number)));
+        if (Comms.smsNumber(number)) rows.add(new Row("Write message", number, () -> comms.write(number)));
+        rows.add(new Row("Edit number", number, () -> comms.dial(number)));
+        if (save && Comms.smsNumber(number)) {
+            rows.add(new Row("Save contact", number, () -> saveContact(number)));
+            rows.add(new Row("Find in contacts", number, () -> names(number, null)));
+        }
+    }
+
+    private void actions(String address) {
+        List<Row> rows = new java.util.ArrayList<>();
+        actions(rows, address, true);
+        for (Row row : rows) ui.item(row.label, row.detail, row.open);
     }
 
     void messages(boolean sent) {
@@ -173,39 +219,160 @@ final class CommsBrowser {
     }
 
     private void messages(String title, Uri uri, String selection, boolean reports) {
-        new Page(title, Manifest.permission.READ_SMS, "Messages", comms::openMessages) {
-            @Override List<Row> query(CancellationSignal token) {
-                return read(token, uri, new String[]{Sms.ADDRESS, Sms.BODY, Sms.DATE, Sms.TYPE, Sms.STATUS},
-                        selection, null, Sms.DATE + " DESC", c -> {
-                    String address = value(c, 0), body = value(c, 1), time = date(c.getLong(2));
-                    String who = address.isEmpty() ? "Unknown" : address;
-                    String state = reports ? delivery(c.getInt(4)) : smsType(c.getInt(3));
-                    String detail = selection == null ? Comms.preview(body) : state + "  " + time;
-                    return new Row(who, detail, () -> ui.menu("Text message", () -> {
-                        ui.item("Read", who, () -> ui.info(who, time + "\n\n" + body));
-                        ui.item(state, time, () -> ui.info("Details", who + "\n" + state + "\n" + time));
-                        actions(address, true);
-                        ui.item("Forward", () -> comms.forward(body));
-                    }));
+        boolean inbox = uri.equals(Sms.Inbox.CONTENT_URI);
+        new Page(title, Manifest.permission.READ_SMS, "Messages", "Find message") {
+            boolean unread;
+
+            @Override void tools() {
+                if (inbox) option(unread ? "All messages" : "Unread only", () -> {
+                    unread = !unread;
+                    go(0);
+                });
+                option("Create message", () -> comms.write(""));
+            }
+
+            @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
+                scan(token, uri, new String[]{Sms.ADDRESS, Sms.BODY, Sms.DATE, Sms.TYPE, Sms.STATUS,
+                        Sms._ID, Sms.READ}, unread ? Sms.READ + " = 0" : selection, null,
+                        Sms.DATE + " DESC, " + Sms._ID + " DESC", page.takeOffset(), c -> {
+                    String address = value(c, 0), body = value(c, 1);
+                    if (!page.matches(address, body)) return true;
+                    return page.add(() -> {
+                        long timestamp = c.getLong(2);
+                        String time = date(timestamp);
+                        int status = c.isNull(4) ? Sms.STATUS_NONE : c.getInt(4);
+                        String state = reports ? delivery(status) : smsType(c.getInt(3));
+                        String detail = selection == null ? Comms.preview(body) : state + "  " + time;
+                        Message message = new Message(c.getLong(5), address, body, timestamp, state,
+                                inbox && c.getInt(6) == 0);
+                        return new Row((message.unread ? "* " : "") + message.who, detail, message::open);
+                    });
                 });
             }
         }.open();
     }
 
-    void recipients() {
-        new Page("Msg. recipients", Manifest.permission.READ_SMS, "Messages", comms::openMessages) {
-            @Override List<Row> query(CancellationSignal token) {
-                List<Row> rows = read(token, Sms.Sent.CONTENT_URI, new String[]{Sms.ADDRESS, Sms.DATE},
-                        null, null, Sms.DATE + " DESC", c -> {
-                    String address = value(c, 0), time = date(c.getLong(1));
-                    return new Row(address, time, () -> ui.menu("Recipient", () -> {
-                        ui.item("Details", address, () -> ui.info("Recipient", address + "\n" + time));
-                        actions(address, true);
-                    }));
+    private boolean defaultSms() {
+        return SmsTransport.isDefault(ui.activity());
+    }
+
+    private final class Message {
+        final long id, timestamp;
+        final String address, body, who, time, state;
+        boolean unread, marking, deleted;
+
+        Message(long id, String address, String body, long timestamp, String state, boolean unread) {
+            this.id = id;
+            this.address = address;
+            this.body = body;
+            this.who = address.isEmpty() ? "Unknown" : address;
+            this.timestamp = timestamp;
+            this.time = date(timestamp);
+            this.state = state;
+            this.unread = unread;
+        }
+
+        void open() {
+            ui.menu("Text message", () -> {
+                if (deleted) { ui.item("Message deleted",ui::back); return; }
+                if (!granted(Manifest.permission.READ_SMS)) {
+                    ui.item("Access unavailable", ui::back);
+                    return;
+                }
+                ui.item("Read", who, () -> {
+                    ui.info(who, time + "\n\n" + body);
+                    if (unread && defaultSms()) markRead();
                 });
+                ui.item(state, time, () -> ui.info("Details", who + "\n" + state + "\n" + time
+                        + "\n" + body.length() + " characters" + (unread ? "\nUnread" : "")));
+                if (unread && defaultSms()) ui.item("Mark as read", this::markRead);
+                String number=CommsDial.normalize(address);
+                if (Comms.smsNumber(number)) ui.item("Reply",()->comms.write(number));
+                ui.item("Forward", () -> comms.forward(body));
+                if (defaultSms() && ("Received".equals(state) || "Sent".equals(state)))
+                    ui.item("Delete",()->ui.confirm("Delete this SMS?\n"+who+"\n"+time,this::delete));
+                actions(address);
+            });
+        }
+
+        private void delete() {
+            if (worker.isShutdown() || deleted || marking) return;
+            marking=true;
+            Handler main=new Handler(Looper.getMainLooper());
+            worker.execute(()->{
+                boolean removed=false;
+                try {
+                    if (defaultSms() && granted(Manifest.permission.READ_SMS)) {
+                        Uri row=ContentUris.withAppendedId(Sms.CONTENT_URI,id);
+                        int folder="Received".equals(state)?Sms.MESSAGE_TYPE_INBOX:Sms.MESSAGE_TYPE_SENT;
+                        removed=ui.activity().getContentResolver().delete(row,
+                                Sms.DATE+"=? AND "+Sms.TYPE+"=? AND "+Sms.LOCKED+"=0",
+                                new String[]{Long.toString(timestamp),Integer.toString(folder)})==1;
+                    }
+                } catch (RuntimeException unavailable) { /* Role or provider changed. */ }
+                boolean ok=removed;
+                main.post(()->{
+                    if (worker.isShutdown()) return;
+                    deleted=ok;
+                    marking=false;
+                    smsRevision++;
+                    ui.refresh();
+                    if (!ok) ui.note("Message not deleted");
+                });
+            });
+        }
+
+        void markRead() {
+            if (worker.isShutdown() || marking || !unread) return;
+            marking = true;
+            Handler main = new Handler(Looper.getMainLooper());
+            worker.execute(() -> {
+                boolean updated = false;
+                try {
+                    if (defaultSms() && granted(Manifest.permission.READ_SMS)) {
+                        ContentValues values = new ContentValues();
+                        values.put(Sms.READ, 1);
+                        values.put(Sms.SEEN, 1);
+                        updated = ui.activity().getContentResolver().update(
+                                ContentUris.withAppendedId(Sms.CONTENT_URI, id), values,
+                                Sms.TYPE + " = ? AND " + Sms.READ + " = 0 AND " + Sms.DATE + " = ?",
+                                new String[]{Integer.toString(Sms.MESSAGE_TYPE_INBOX),
+                                        Long.toString(timestamp)}) == 1;
+                    }
+                } catch (RuntimeException revoked) {
+                    // Android may change the default role while this message is open.
+                }
+                boolean ok = updated;
+                main.post(() -> {
+                    if (worker.isShutdown()) return;
+                    marking = false;
+                    smsRevision++;
+                    if (ok) unread = false;
+                    else ui.note("Not marked as read");
+                    ui.refresh();
+                });
+            });
+        }
+    }
+
+    void recipients() {
+        new Page("Msg. recipients", Manifest.permission.READ_SMS, "Messages", "Find recipient") {
+            @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
                 HashSet<String> seen = new HashSet<>();
-                if (rows != null) rows.removeIf(row -> row.label.isEmpty() || !seen.add(row.label));
-                return rows;
+                scan(token, Sms.Sent.CONTENT_URI, new String[]{Sms.ADDRESS, Sms.DATE}, null, null,
+                        Sms.DATE + " DESC, " + Sms._ID + " DESC", c -> {
+                    String address = value(c, 0);
+                    String number = CommsDial.normalize(address);
+                    if (address.isEmpty() || !seen.add(number.isEmpty() ? address : number)
+                            || !page.matches(address, "")) return true;
+                    return page.add(() -> {
+                        String time = date(c.getLong(1));
+                        return new Row(address, time, () -> ui.menu("Recipient", () -> {
+                            ui.item("Details", address, () -> ui.info("Recipient", address + "\n" + time));
+                            actions(address);
+                        }));
+                    });
+                });
             }
         }.open();
     }
@@ -222,23 +389,20 @@ final class CommsBrowser {
     }
 
     void messageLog() {
-        new Page("Message log", Manifest.permission.READ_SMS, "Messages", comms::openMessages) {
-            @Override List<Row> query(CancellationSignal token) {
-                List<Integer> types = read(token, Sms.CONTENT_URI, new String[]{Sms.TYPE},
+        new Page("Message log", Manifest.permission.READ_SMS, "Messages", null) {
+            @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
+                int[] counts = new int[2];
+                scan(token, Sms.CONTENT_URI, new String[]{Sms.TYPE},
                         Sms.TYPE + " IN (" + Sms.MESSAGE_TYPE_SENT + "," + Sms.MESSAGE_TYPE_INBOX + ")",
-                        null, Sms.DATE + " DESC", c -> c.getInt(0));
-                if (types == null) return null;
-                int sent = 0;
-                for (int type : types) if (type == Sms.MESSAGE_TYPE_SENT) sent++;
-                List<Row> rows = new ArrayList<>();
-                if (!types.isEmpty()) {
-                    String scope = "Last " + types.size() + " SMS";
-                    String counts = scope + "\nSent: " + sent + "\nReceived: " + (types.size() - sent);
-                    rows.add(new Row("SMS counts", scope, () -> ui.info("Message log", counts)));
-                    rows.add(new Row("Sent items", Integer.toString(sent), () -> messages(true)));
-                    rows.add(new Row("Inbox", Integer.toString(types.size() - sent), comms::inbox));
-                }
-                return rows;
+                        null, null, c -> {
+                    counts[c.getInt(0) == Sms.MESSAGE_TYPE_SENT ? 0 : 1]++;
+                    return true;
+                });
+                String scope = (counts[0] + counts[1]) + " SMS";
+                String details = scope + "\nSent: " + counts[0] + "\nReceived: " + counts[1];
+                page.rows.add(new Row("SMS counts", scope, () -> ui.info("Message log", details)));
+                page.rows.add(new Row("Sent items", Integer.toString(counts[0]), () -> messages(true)));
+                page.rows.add(new Row("Inbox", Integer.toString(counts[1]), comms::inbox));
             }
         }.open();
     }
@@ -248,54 +412,73 @@ final class CommsBrowser {
     }
 
     void duration() {
-        new Page("Call duration", Manifest.permission.READ_CALL_LOG, "Call log", comms::openLog) {
-            @Override List<Row> query(CancellationSignal token) {
-                List<long[]> calls = read(token, callUri(), new String[]{Calls.TYPE, Calls.DURATION},
-                        null, null, Calls.DATE + " DESC", c -> new long[]{c.getInt(0), c.getLong(1)});
-                if (calls == null) return null;
-                List<Row> rows = new ArrayList<>();
-                if (calls.isEmpty()) return rows;
-                long total = 0, dialled = 0, received = 0;
-                for (long[] call : calls) {
-                    total += call[1];
-                    if (call[0] == Calls.OUTGOING_TYPE) dialled += call[1];
-                    if (call[0] == Calls.INCOMING_TYPE) received += call[1];
-                }
-                String scope = "Last " + calls.size() + (calls.size() == 1 ? " call" : " calls");
-                String details = scope + "\nTotal: " + durationText(total) + "\nDialled: "
-                        + durationText(dialled) + "\nReceived: " + durationText(received);
-                rows.add(new Row(scope, durationText(total), () -> ui.info("Call duration", details)));
-                rows.add(new Row("Last call", durationText(calls.get(0)[1]), () -> history("Call log", 0)));
-                rows.add(new Row("Dialled numbers", durationText(dialled),
+        new Page("Call duration", Manifest.permission.READ_CALL_LOG, "Call log", null) {
+            @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
+                class Totals { long total, dialled, received, last, count; }
+                Totals t = new Totals();
+                scan(token, Calls.CONTENT_URI, new String[]{Calls.TYPE, Calls.DURATION}, null, null,
+                        Calls.DATE + " DESC, " + Calls._ID + " DESC", c -> {
+                    long seconds = c.getLong(1);
+                    if (t.count++ == 0) t.last = seconds;
+                    t.total += seconds;
+                    if (c.getInt(0) == Calls.OUTGOING_TYPE) t.dialled += seconds;
+                    if (c.getInt(0) == Calls.INCOMING_TYPE) t.received += seconds;
+                    return true;
+                });
+                if (t.count == 0) return;
+                String scope = t.count + (t.count == 1 ? " call" : " calls");
+                String details = scope + "\nTotal: " + durationText(t.total) + "\nDialled: "
+                        + durationText(t.dialled) + "\nReceived: " + durationText(t.received);
+                page.rows.add(new Row(scope, durationText(t.total), () -> ui.info("Call duration", details)));
+                page.rows.add(new Row("Last call", durationText(t.last), () -> history("Call log", 0)));
+                page.rows.add(new Row("Dialled numbers", durationText(t.dialled),
                         () -> history("Dialled numbers", Calls.OUTGOING_TYPE)));
-                rows.add(new Row("Received calls", durationText(received),
+                page.rows.add(new Row("Received calls", durationText(t.received),
                         () -> history("Received calls", Calls.INCOMING_TYPE)));
-                return rows;
             }
         }.open();
     }
 
-    private static Uri callUri() {
-        return Calls.CONTENT_URI.buildUpon().appendQueryParameter(Calls.LIMIT_PARAM_KEY,
-                Integer.toString(LIMIT)).build();
-    }
-
     void history(String title, int filter) {
-        new Page(title, Manifest.permission.READ_CALL_LOG, "Call log", comms::openLog) {
-            @Override List<Row> query(CancellationSignal token) {
-                return read(token, callUri(), new String[]{Calls.NUMBER, Calls.NUMBER_PRESENTATION,
-                        Calls.DATE, Calls.DURATION, Calls.TYPE}, filter == 0 ? null : Calls.TYPE + " = ?",
-                        filter == 0 ? null : new String[]{Integer.toString(filter)}, Calls.DATE + " DESC", c -> {
+        new Page(title, Manifest.permission.READ_CALL_LOG, "Call log", "Find call") {
+            @Override void tools() {
+                option("Filter calls", () -> ui.compact("Filter calls", () -> {
+                    int[] types = {0, Calls.MISSED_TYPE, Calls.INCOMING_TYPE, Calls.OUTGOING_TYPE,
+                            Calls.REJECTED_TYPE, Calls.BLOCKED_TYPE};
+                    for (int type : types) {
+                        String label = type == 0 ? "All calls" : direction(type);
+                        ui.item(label, () -> {
+                            ui.back();
+                            ui.back();
+                            history(type == 0 ? "Call log" : label, type);
+                        });
+                    }
+                }));
+            }
+
+            @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
+                scan(token, Calls.CONTENT_URI, new String[]{Calls.NUMBER, Calls.NUMBER_PRESENTATION,
+                        Calls.DATE, Calls.DURATION, Calls.TYPE, Calls.CACHED_NAME},
+                        filter == 0 ? null : Calls.TYPE + " = ?",
+                        filter == 0 ? null : new String[]{Integer.toString(filter)},
+                        Calls.DATE + " DESC, " + Calls._ID + " DESC", page.takeOffset(), c -> {
                     int presentation = c.getInt(1);
                     String number = presentation == Calls.PRESENTATION_ALLOWED ? value(c, 0) : "";
+                    String name = number.isEmpty() ? "" : value(c, 5);
                     String who = presentation == Calls.PRESENTATION_RESTRICTED ? "Private number"
-                            : number.isEmpty() ? "Unknown" : number;
-                    String time = date(c.getLong(2)), kind = direction(c.getInt(4));
-                    String duration = durationText(c.getLong(3));
-                    return new Row(who, kind + "  " + time, () -> ui.menu(kind, () -> {
-                        ui.item("Details", who, () -> ui.info(kind, who + "\n" + time + "\n" + duration));
-                        actions(number, true);
-                    }));
+                            : number.isEmpty() ? "Unknown" : name.isEmpty() ? number : name;
+                    if (!page.person(number, who)) return true;
+                    return page.add(() -> {
+                        String time = date(c.getLong(2)), kind = direction(c.getInt(4));
+                        String duration = durationText(c.getLong(3));
+                        String details = who + (name.isEmpty() ? "" : "\n" + number) + "\n" + time + "\n" + duration;
+                        return new Row(who, kind + "  " + time, () -> ui.menu(kind, () -> {
+                            ui.item("Details", number.isEmpty() ? who : number, () -> ui.info(kind, details));
+                            ui.item("Call time", time, () -> ui.info(kind, details));
+                            ui.item("Duration", duration, () -> ui.info(kind, details));
+                            actions(number);
+                        }));
+                    });
                 });
             }
         }.open();
@@ -312,78 +495,115 @@ final class CommsBrowser {
         }
     }
 
-    private <T> List<T> read(CancellationSignal token, Uri uri, String[] fields, String selection,
-                            String[] args, String order, Function<Cursor, T> map) {
-        Bundle query = new Bundle();
-        query.putInt(ContentResolver.QUERY_ARG_LIMIT, LIMIT);
-        query.putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, order);
-        if (selection != null) {
-            query.putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection);
-            query.putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args);
-        }
-        try (Cursor cursor = ui.activity().getContentResolver().query(uri, fields, query, token)) {
-            if (cursor == null) return null;
-            List<T> result = new ArrayList<>();
-            // Older providers can ignore the requested limit.
-            while (result.size() < LIMIT && cursor.moveToNext()) {
+    private void scan(CancellationSignal token, Uri uri, String[] fields, String selection,
+                      String[] args, String order, Predicate<Cursor> next) {
+        scan(token, uri, fields, selection, args, order, 0, next);
+    }
+
+    private void scan(CancellationSignal token, Uri uri, String[] fields, String selection,
+                      String[] args, String order, int offset, Predicate<Cursor> next) {
+        try (Cursor cursor = ui.activity().getContentResolver().query(uri, fields, selection, args, order, token)) {
+            if (cursor == null) throw new IllegalStateException("Provider unavailable");
+            if (offset > 0 && !cursor.moveToPosition(offset - 1)) return;
+            while (cursor.moveToNext()) {
                 token.throwIfCanceled();
-                result.add(map.apply(cursor));
+                if (!next.test(cursor)) break;
             }
-            return result;
         }
     }
 
+    private boolean granted(String permission) {
+        return ui.activity().checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private abstract class Page implements Runnable {
-        final String title, permission, source;
-        final Runnable fallback;
-        List<Row> rows;
+        final String title, permission, source, prompt;
+        String search = "";
+        int page, revision;
+        HistoryQuery<Row> result;
         CancellationSignal pending;
         boolean failed;
 
-        Page(String title, String permission, String source, Runnable fallback) {
+        Page(String title, String permission, String source, String prompt) {
             this.title = title;
             this.permission = permission;
             this.source = source;
-            this.fallback = fallback;
+            this.prompt = prompt;
         }
 
-        abstract List<Row> query(CancellationSignal token);
+        abstract void query(CancellationSignal token, HistoryQuery<Row> page);
         void tools() {}
         void open() { ui.menu(title, this); }
 
-        boolean granted() {
-            return ui.activity().checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+        int revision() {
+            if (permission.equals(Manifest.permission.READ_CONTACTS)) return contactRevision;
+            if (permission.equals(Manifest.permission.READ_SMS)) return smsRevision;
+            return 0;
         }
 
-        void reload() {
+        void go(int index) {
             if (pending != null) pending.cancel();
-            rows = null;
+            page = index;
+            result = null;
             failed = false;
-            ui.refresh();
+            ui.refreshMenu(title);
+        }
+
+        void option(String label, Runnable action) {
+            ui.item(label, () -> {
+                ui.back();
+                action.run();
+            });
+        }
+
+        private void options() {
+            ui.options(() -> {
+                if (prompt != null) {
+                    option("Search", () -> ui.edit(prompt, search, InputType.TYPE_CLASS_TEXT, input -> {
+                        search = input.trim();
+                        go(0);
+                    }));
+                    if (!search.isEmpty()) option("Clear search", () -> { search = ""; go(0); });
+                }
+                tools();
+                if (result != null && result.more) option("Next page", () -> go(page + 1));
+                if (page > 0) option("Previous page", () -> go(page - 1));
+                if (page > 1) option("First page", () -> go(0));
+                option("Refresh", () -> go(page));
+            });
         }
 
         @Override public void run() {
-            if (!granted()) {
+            if (!granted(permission)) {
                 if (pending != null) pending.cancel();
-                rows = null;
-                ui.item("Allow access", "Read " + source.toLowerCase() + " here",
-                        () -> ui.permit(permission, this::reload));
-            } else {
-                tools();
-                if (failed) ui.item("Access unavailable", "Try again", this::reload);
-                else if (rows == null) {
-                    ui.item("Loading...", "Cancel", () -> {
-                        if (pending != null) pending.cancel();
-                        ui.back();
-                    });
-                    if (pending == null || pending.isCanceled()) load();
-                } else {
-                    if (rows.isEmpty()) ui.item("No entries", "Refresh", this::reload);
-                    for (Row row : rows) ui.item(row.label, row.detail, row.open);
-                    if (!rows.isEmpty()) ui.item("Refresh", rows.size() + " shown", this::reload);
-                }
+                result = null;
+                ui.item("Allow access", "Read " + source.toLowerCase() + " here", () ->
+                        ui.permit(permission, () -> go(0)));
+                return;
             }
-            ui.item("Open in Android", source, fallback);
+            if (revision != revision()) {
+                revision = revision();
+                if (pending != null) pending.cancel();
+                result = null;
+                failed = false;
+            }
+            ui.soft("Options", this::options, "Select");
+            if (failed) ui.item("Access unavailable", "Try again", () -> go(page));
+            else if (result == null) {
+                ui.item("Loading...", "Cancel", () -> {
+                    if (pending != null) pending.cancel();
+                    ui.back();
+                });
+                if (pending == null || pending.isCanceled()) load();
+            } else {
+                if (result.rows.isEmpty()) {
+                    if (search.isEmpty()) ui.item("No entries", "Refresh", () -> go(page));
+                    else ui.item("No matches", "Clear search", () -> { search = ""; go(0); });
+                }
+                for (Row row : result.rows) ui.icon(null, row.label, row.detail, row.open);
+                if (result.more) ui.item("Next page", "Page " + (page + 2), () -> go(page + 1));
+                if (page > 0) ui.item("Previous page", "Page " + page, () -> go(page - 1));
+            }
         }
 
         private void load() {
@@ -397,29 +617,31 @@ final class CommsBrowser {
                 token.cancel();
                 active = pending = null;
                 failed = true;
-                ui.refresh();
+                ui.refreshMenu(title);
             };
             main.postDelayed(timeout, 8000);
+            HistoryQuery<Row> batch = new HistoryQuery<>(page, search);
             worker.execute(() -> {
-                List<Row> result;
+                boolean success;
                 try {
                     if (token.isCanceled()) return;
-                    result = query(token);
+                    query(token, batch);
+                    success = true;
                 } catch (RuntimeException unavailable) {
                     // Providers may be missing, restricted by role, or revoked during a read.
-                    result = null;
+                    success = false;
                 } finally {
                     main.removeCallbacks(timeout);
                 }
-                List<Row> snapshot = result;
+                boolean ok = success;
                 main.post(() -> {
                     if (worker.isShutdown() || token.isCanceled()) return;
                     active = pending = null;
-                    if (granted()) {
-                        rows = snapshot;
-                        failed = rows == null;
+                    if (granted(permission)) {
+                        result = ok ? batch : null;
+                        failed = !ok;
                     }
-                    ui.refresh();
+                    ui.refreshMenu(title);
                 });
             });
         }

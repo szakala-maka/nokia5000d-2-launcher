@@ -19,6 +19,7 @@ final class HandsetText implements Ui.Panel {
     private final Consumer<String> done;
     private final Runnable yes;
     private final StringBuilder buffer;
+    private final int messageLimit;
     private final ArrayList<Integer> starts=new ArrayList<>();
     private final Paint pen=new Paint();
     private int cursor,mode,first,visible=1,last=-1,cycle;
@@ -33,6 +34,7 @@ final class HandsetText implements Ui.Panel {
         this.done=done;
         this.yes=yes;
         buffer=new StringBuilder(value==null?"":value);
+        messageLimit=Math.max(1000,buffer.length());
         cursor=buffer.length();
         mode=text()?((input&TYPE_MASK_VARIATION)==TYPE_TEXT_VARIATION_URI?1:0):3;
     }
@@ -43,7 +45,28 @@ final class HandsetText implements Ui.Panel {
     public String title() { return address()?"":title; }
     private boolean timer() { return editing() && title.equals("Countdown timer"); }
     private boolean notes() { return editing() && title.equals("Notes"); }
-    private int limit() { return timer()?12:notes()?3000:address()?512:Integer.MAX_VALUE; }
+    int limit() { return timer()?12:notes()?3000:address()?512:title.equals("To")?64:title.equals("Text")?messageLimit:Integer.MAX_VALUE; }
+    String value() { return buffer.toString(); }
+    String modeName() { return MODES[mode]; }
+    void replace(String s) { clear(); add(s); }
+    void appendText(String s) { close(); add(s); }
+    void inline(Canvas c,int top,int height,int ink,boolean selected) {
+        wrap();
+        int current=line();
+        visible=Math.max(1,(height-4)/24);
+        first=Math.min(Math.max(0,starts.size()-visible),Math.min(current,Math.max(first,current-visible+1)));
+        c.save(); c.clipRect(3,top,223,top+height);
+        for(int i=first;i<Math.min(starts.size(),first+visible);i++) {
+            int y=top+26+24*(i-first),start=starts.get(i);
+            a.text(c,buffer.substring(start,end(i)),6,y,18,false,ink);
+            if(selected && current==i && buffer.length()>0) {
+                float x=6+a.width(buffer.substring(start,cursor),18,false);
+                pen.setColor(ink);
+                c.drawRect(x,y-16,x+1,y+4,pen);
+            }
+        }
+        c.restore();
+    }
     public String counter() { return timer() || notes() || address()?Integer.toString(Math.max(0,limit()-buffer.length())):""; }
     public String inputMode() { return timer() || notes() || address()?MODES[mode]:""; }
     public String[] keys() {
@@ -109,12 +132,7 @@ final class HandsetText implements Ui.Panel {
             final String symbols=".,?!:;'-\"()@/_*+&#%=<>[]{}\\|~^$€£";
             int index;
             public String title() { return "Symbols"; }
-            private boolean timer() { return editing() && title.equals("Countdown timer"); }
-    private boolean notes() { return editing() && title.equals("Notes"); }
-    private int limit() { return timer()?12:notes()?3000:Integer.MAX_VALUE; }
-    public String counter() { return timer() || notes()?Integer.toString(Math.max(0,limit()-buffer.length())):""; }
-    public String inputMode() { return timer() || notes()?MODES[mode]:""; }
-    public String[] keys() { return new String[]{"","Use","Back"}; }
+            public String[] keys() { return new String[]{"","Use","Back"}; }
             public void draw(Canvas c,int w,int h) {
                 for (int i=0;i<symbols.length();i++) {
                     int x=4+(i%7)*33,y=5+(i/7)*32;

@@ -36,7 +36,7 @@ empty=shot('key-clear')
 assert not same(number,empty) and not same(empty,idle)
 press('BACK')
 assert same(idle,shot('key-return')), 'Back from empty dialler failed'
-press('DPAD_LEFT',2)
+press('DPAD_LEFT','DPAD_DOWN')
 editor=shot('key-empty')
 press(4,4,'DPAD_RIGHT',4,4,4)
 typed=shot('key-hi',1.3)
@@ -46,11 +46,11 @@ symbols=shot('key-symbols')
 assert not same(typed,symbols)
 press('DPAD_RIGHT','ENTER','BACK')
 assert same(typed,shot('key-deleted')), 'Symbol insert and Clear failed'
-press('ENTER',2)
-assert same(typed,shot('key-restored')), 'Reopening message changed editor text'
+press('DPAD_UP','DPAD_DOWN')
+assert same(typed,shot('key-restored')), 'Switching fields changed editor text'
 press('BACK','BACK')
 assert same(editor,shot('key-erased'))
-press('BACK','BACK','ENTER',7,2)
+press('BACK','ENTER',7,2)
 shot('key-calendar')
 press('BACK',1)
 shot('key-alarm')

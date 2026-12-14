@@ -1,6 +1,7 @@
 package org.retro.nokia;
 
 import android.content.Intent;
+import static android.view.KeyEvent.*;
 import android.net.TrafficStats;
 import android.net.Uri;
 import android.os.Build;
@@ -18,7 +19,7 @@ import org.json.JSONException;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** Series 40 communication menus. Android handles all outgoing actions. */
+/** Series 40 communication menus. The system roles are optional. */
 final class Comms {
     private static final String DRAFTS = "comms.drafts";
     private static final int MAX_DRAFTS = 30;
@@ -54,13 +55,11 @@ final class Comms {
             ui.note("Enter a number");
             return;
         }
-        ui.launch(new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)));
+        HandsetRoles.call(ui,number);
     }
 
     void saveContact(String number) {
-        Intent add = new Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI);
-        if (!number.isEmpty()) add.putExtra(ContactsContract.Intents.Insert.PHONE, number);
-        ui.launch(add);
+        browser.saveContact(number);
     }
 
     void contacts() {
@@ -148,6 +147,10 @@ final class Comms {
 
     void log() {
         ui.menu("All calls", () -> {
+            ui.soft("Options",()->ui.options(()->{
+                ui.item("Enter number",()->{ui.back();dial("");});
+                ui.item("Default phone app",()->{ui.back();HandsetRoles.settings(ui,true);});
+            }),"Select");
             ui.icon("art/432.png", "All calls", "", () -> browser.history("Call log", 0));
             ui.icon("art/290.png", "Missed calls", "", () -> browser.history("Missed calls", Calls.MISSED_TYPE));
             ui.icon("art/291.png", "Received calls", "", () -> browser.history("Received calls", Calls.INCOMING_TYPE));
@@ -193,7 +196,7 @@ final class Comms {
     void messaging() {
         ui.menu("Messaging", () -> {
             ui.soft("Options", this::messageOptions, "Select");
-            ui.icon("art/295.png", "Create message", "", this::compose);
+            ui.icon("art/295.png", "Create message", "", this::create);
             ui.icon("art/308.png", "Inbox", "", this::inbox);
             ui.icon("art/300.png", "E-mail", "", this::email);
             int count = ui.prefs().contains(DRAFTS) ? drafts().length() : 0;
@@ -209,7 +212,10 @@ final class Comms {
             ui.icon("art/309.png", "Info messages", "", null);
             ui.icon("art/322.png", "Serv. commands", "", () -> dial(""));
             ui.icon("art/368.png", "Delete messages", "", () -> ui.menu("Delete messages", () -> {
-                ui.item("Android messages", "Manage messages there", this::openMessages);
+                if (SmsTransport.isDefault(ui.activity())) {
+                    ui.item("Inbox", "Select a message", this::inbox);
+                    ui.item("Sent items", "Select a message", ()->browser.messages(true));
+                } else ui.item("Android messages", "Manage messages there", this::openMessages);
                 ui.item("Drafts", "Select a local draft", this::showDrafts);
             }));
             ui.icon("art/328.png", "Message settings", "", this::messageSettings);
@@ -251,7 +257,7 @@ final class Comms {
 
     private void voiceMessages() {
         ui.menu("Voice messages", () -> {
-            ui.item("Open dialler", "Hold 1 for voicemail", () -> ui.launch(new Intent(Intent.ACTION_DIAL)));
+            ui.item("Open dialler", () -> dial(""));
             ui.item("Voice mailbox no.", () -> dial(""));
             ui.item("Voicemail settings", () -> ui.launch(new Intent(TelephonyManager.ACTION_CONFIGURE_VOICEMAIL)));
         });
@@ -259,7 +265,7 @@ final class Comms {
 
     private void messageSettings() {
         ui.menu("Message settings", () -> {
-            ui.item("Default SMS app", () -> ui.launch(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)));
+            ui.item("Default SMS app", () -> HandsetRoles.settings(ui,false));
             String pkg = Sms.getDefaultSmsPackage(ui.activity());
             if (pkg != null) ui.item("Notifications", () -> ui.launch(
                     new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg)));
@@ -268,11 +274,23 @@ final class Comms {
     }
 
     void openMessages() {
-        ui.launch(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING));
+        if (SmsTransport.isDefault(ui.activity())) inbox();
+        else ui.launch(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING));
     }
 
     void inbox() { browser.messages(false); }
     void compose() { write(""); }
+    void compose(String number,String body) { new Message("",number,body).open(); }
+
+    private void create() {
+        ui.compact("Create message",()->{
+            ui.icon("art/589.png","Message","",this::compose);
+            ui.icon("art/520.png","E-mail message","",this::email);
+            ui.icon("art/448.png","Flash message","",()->ui.info("Flash message","Class 0 delivery is unavailable on Android."));
+            ui.icon("art/450.png","Audio message","",()->ui.info("Audio message","Audio requires MMS. Use Voice recorder in Media to save a recording."));
+            ui.icon("art/247.png","Templates","",()->templates(this::forward));
+        });
+    }
 
     static boolean smsNumber(String value) { return value.matches("\\+?[0-9]{1,64}"); }
 
@@ -319,6 +337,11 @@ final class Comms {
         return line.length() > 80 ? line.substring(0, 80) + "..." : line;
     }
 
+    interface Composer extends Ui.Panel {
+        void clearField();
+        boolean type(int c);
+    }
+
     private final class Message {
         final String id;
         String to, body;
@@ -329,50 +352,112 @@ final class Comms {
             this.body = body;
         }
 
+        private Editor form;
+
         void open() {
-            ui.menu("Text message", () -> {
-                ui.item("To", to.isEmpty() ? "Enter number" : to, this::recipient);
-                ui.item("Message", body.isEmpty() ? "Write text" : preview(body), this::edit);
-                ui.item("Add from contacts", () -> browser.names("", this::setNumber));
-                ui.item("Send", "Confirm in Android", this::send);
-                ui.item("Save draft", "On this device", () -> store(false));
-                ui.item("Insert template", () -> templates(t -> {
-                    body = body.isEmpty() ? t : body + " " + t;
-                    ui.refresh();
-                }));
-                if (!body.isEmpty()) ui.item("Preview", body.length() + " characters",
-                    () -> ui.info("Text message", body));
-                if (!id.isEmpty()) ui.item("Delete draft",
-                    () -> ui.confirm("Delete draft?", () -> store(true)));
-            });
+            form=new Editor();
+            ui.panel(form);
         }
 
-        void recipient() {
-            ui.edit("Phone number", to, InputType.TYPE_CLASS_PHONE, this::setNumber);
-        }
-
-        void setNumber(String value) {
-            String result = CommsDial.normalize(value);
-            if (!value.trim().isEmpty() && !smsNumber(result)) ui.note("Invalid SMS number");
-            else to = result;
-            ui.refresh();
-        }
-
-        void edit() {
-            ui.edit("Message", body, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                    | InputType.TYPE_TEXT_FLAG_MULTI_LINE, value -> {
-                body = value;
-                ui.refresh();
-            });
+        final class Editor extends NokiaForm implements Composer {
+            int focus=to.isEmpty()?0:1, item=2;
+            final String[] items={"Video clip","Camera","Image","Sound clip","Calendar note"};
+            final HandsetText recipient=new HandsetText((Home)Comms.this.ui,"To",to,InputType.TYPE_CLASS_PHONE,v->{},null);
+            final HandsetText text=new HandsetText((Home)Comms.this.ui,"Text",body,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE,v->{},null);
+            Editor() { super(Comms.this.ui,"New text message"); }
+            HandsetText field() { return focus==0?recipient:text; }
+            public void clearField() { if (focus!=2) { field().clear(); sync(); } }
+            public boolean type(int c) { return focus==1 && text.type(c); }
+            void sync() { to=recipient.value(); body=text.value(); }
+            public void close() { recipient.close(); text.close(); }
+            public String inputMode() { return focus==0?"123":text.modeName(); }
+            public String counter() {
+                String s=text.value();
+                int parts=s.isEmpty()?1:android.telephony.SmsMessage.calculateLength(s,false)[0];
+                return (text.limit()-s.length())+"/"+parts;
+            }
+            public String[] keys() {
+                return new String[]{"Options",focus==0?(recipient.value().isEmpty()?"Add":"OK"):focus==1?"Send":"Insert",
+                        focus==2?"Close":field().value().isEmpty()?"Back":"Clear"};
+            }
+            void render(android.graphics.Canvas c) {
+                ui.lcd(c,"To:",MenuType.DETAIL,4,27,220,ui.ink(),android.graphics.Paint.Align.LEFT);
+                fieldBackground(c,35,38,focus==0);
+                recipient.inline(c,35,38,fieldColor(focus==0),focus==0);
+                ui.lcd(c,"Text:",MenuType.DETAIL,4,98,220,ui.ink(),android.graphics.Paint.Align.LEFT);
+                fieldBackground(c,106,h-162,focus==1);
+                text.inline(c,106,h-162,fieldColor(focus==1),focus==1);
+                fieldBackground(c,h-49,47,false);
+                ui.art(c,"art/30.png",6,h-33,10,15);
+                ui.art(c,"art/31.png",209,h-33,10,15);
+                int[] icons={160,292,151,156,154};
+                for(int i=0;i<5;i++) {
+                    int x=18+38*i;
+                    if (focus==2 && item==i) box(c,x,h-48,x+38,h-3,0xff000000);
+                    if (i==1) ui.art(c,"art/292.png",x-3,h-47,43,43);
+                    else ui.art(c,"art/"+icons[i]+".png",x,h-48,38,45);
+                }
+                if (focus==2) {
+                    box(c,36,h-72,190,h-49,WHITE);
+                    ui.lcd(c,items[item],MenuType.DETAIL,113,h-55,150,0xff000000,android.graphics.Paint.Align.CENTER);
+                }
+            }
+            private void option(String label,Runnable action) { ui.item(label,()->{ui.back();action.run();}); }
+            private void chooseNumber() {
+                browser.names("",v->{recipient.replace(CommsDial.normalize(v));focus=1;sync();});
+            }
+            private void options() {
+                sync();
+                ui.options(()->{
+                    option("Send",Message.this::send);
+                    option("Preview",()->ui.info("Text message",to+"\n"+body));
+                    option("Insert",()->templates(t->{focus=1;text.appendText(t);sync();}));
+                    option("Add recipient",this::chooseNumber);
+                    option("Save draft",()->store(false));
+                    option("Clear field",()->{field().clear();sync();});
+                    option("Insert contact detail",()->browser.names("",v->{focus=1;text.appendText(v);sync();}));
+                    if (!id.isEmpty()) option("Delete draft",()->ui.confirm("Delete draft?",()->store(true)));
+                });
+            }
+            public boolean key(int k) {
+                sync();
+                if (k==KEYCODE_SOFT_LEFT) options();
+                else if (k==KEYCODE_DPAD_DOWN || k==KEYCODE_DPAD_UP) {
+                    close();
+                    focus=Math.floorMod(focus+(k==KEYCODE_DPAD_DOWN?1:-1),3);
+                } else if (k==KEYCODE_CALL) send();
+                else if (focus==2) {
+                    if (exit(k)) focus=1;
+                    else if (k==KEYCODE_DPAD_LEFT || k==KEYCODE_DPAD_RIGHT) item=Math.floorMod(item+(k==KEYCODE_DPAD_RIGHT?1:-1),5);
+                    else if (accept(k)) ui.info(items[item],"Attachments require MMS. This editor supports SMS text only.");
+                } else if (accept(k)) {
+                    if (focus==1) send();
+                    else if (to.isEmpty()) chooseNumber();
+                    else focus=1;
+                } else if (exit(k) && field().value().isEmpty()) {
+                    if (to.isEmpty() && body.isEmpty()) ui.back();
+                    else ui.confirm("Discard changes?",ui::back);
+                } else {
+                    if(focus==0 && k==KEYCODE_STAR) k=KEYCODE_PLUS;
+                    if(focus==0 && k==KEYCODE_POUND) return true;
+                    if(!field().key(k)) return false;
+                    sync();
+                }
+                return true;
+            }
         }
 
         void send() {
-            if (!smsNumber(to)) { recipient(); return; }
-            if (body.trim().isEmpty()) { edit(); return; }
+            if (!smsNumber(to)) { form.focus=0; ui.note("Enter a number"); return; }
+            if (body.trim().isEmpty()) { form.focus=1; ui.note("Enter text"); return; }
             if (body.length() > MAX_TEXT) { ui.note("Maximum " + MAX_TEXT + " characters"); return; }
-            // Returning from Android does not establish that the text was sent.
-            ui.launch(new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", to, null))
-                    .putExtra("sms_body", body));
+            HandsetRoles.send(ui,to,body,()->{
+                if (ui instanceof Home home && home.page()!=null && home.page().panel==form) {
+                    if (!id.isEmpty()) store(true);
+                    else ui.back();
+                }
+                ui.note("SMS submitted");
+            });
         }
 
         void store(boolean delete) {

@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 import static android.view.KeyEvent.*;
 
 public final class Home extends Activity implements Ui {
+    static boolean foreground;
     static final class Row {
         final String icon, label, detail;
         final Runnable action;
@@ -54,6 +55,7 @@ public final class Home extends Activity implements Ui {
         Page p=page();
         if (p!=null && p.panel instanceof HandsetText editor && editor.editing()) editor.clear();
         else if (p!=null && p.panel instanceof CommsDial dial) dial.clear();
+        else if (p!=null && p.panel instanceof Comms.Composer composer) composer.clearField();
         else home();
     };
 
@@ -81,18 +83,20 @@ public final class Home extends Activity implements Ui {
             } else v.setPadding(0,0,0,0);
             return i;
         });
+        if (state==null) HandsetRoles.open(this,getIntent());
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (intent.hasCategory(Intent.CATEGORY_HOME)) home();
+        else HandsetRoles.open(this,intent);
     }
-    @Override protected void onResume() { super.onResume(); screen.resume(); refresh(); }
+    @Override protected void onResume() { super.onResume(); foreground=true; screen.resume(); refresh(); }
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (!focused && screen!=null) cancelRight();
     }
-    @Override protected void onPause() { cancelRight(); cancelDigit(); screen.pause(); super.onPause(); }
+    @Override protected void onPause() { foreground=false; cancelRight(); cancelDigit(); screen.pause(); super.onPause(); }
     @Override protected void onDestroy() {
         while (!pages.isEmpty()) pages.pop().close();
         menus.close();
@@ -212,6 +216,10 @@ public final class Home extends Activity implements Ui {
     }
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
+        if (code==HandsetRoles.PHONE || code==HandsetRoles.TEXT) {
+            if (result==RESULT_OK) HandsetRoles.notifications(this);
+            return;
+        }
         Consumer<Uri> callback=picked; picked=null;
         if (code==2 && result==RESULT_OK && data!=null && data.getData()!=null && callback!=null) {
             Uri uri=data.getData();
@@ -273,6 +281,8 @@ public final class Home extends Activity implements Ui {
             k==KEYCODE_CALL || (k>=KEYCODE_0 && k<=KEYCODE_9) || k==KEYCODE_STAR || k==KEYCODE_POUND)) return true;
         if (key(k)) return true;
         Page page=page();
+        if (page!=null && page.panel instanceof Comms.Composer composer && e.isPrintingKey()
+                && !e.isAltPressed() && !e.isCtrlPressed() && composer.type(e.getUnicodeChar())) return true;
         if (page!=null && page.panel instanceof HandsetText editor && e.isPrintingKey()
                 && !e.isAltPressed() && !e.isCtrlPressed() && editor.type(e.getUnicodeChar())) return true;
         return super.onKeyDown(code,e);
@@ -286,7 +296,9 @@ public final class Home extends Activity implements Ui {
                  (k==KEYCODE_DPAD_DOWN && p.selected==p.rows.size()-1));
         if (k==KEYCODE_DPAD_CENTER || k==KEYCODE_SOFT_LEFT || k==KEYCODE_SOFT_RIGHT ||
                 (k>=KEYCODE_DPAD_UP && k<=KEYCODE_DPAD_RIGHT) ||
-                (k>=KEYCODE_0 && k<=KEYCODE_POUND)) menus.profiles.keySound(wrap);
+                (k>=KEYCODE_0 && k<=KEYCODE_POUND)) {
+            if (!menus.profiles.adjustingKeyTone(k)) menus.profiles.keySound(wrap);
+        }
         if (pendingDigit!=null) {
             if (k!=KEYCODE_SOFT_RIGHT && k!=KEYCODE_DPAD_CENTER) {
                 pendingDigit.run();
@@ -325,7 +337,7 @@ public final class Home extends Activity implements Ui {
                     break;
                 case KEYCODE_DPAD_LEFT: menus.comms.compose(); break;
                 case KEYCODE_DPAD_RIGHT: case KEYCODE_CAMERA: menus.media.camera(); break;
-                case KEYCODE_CALL: menus.comms.log(); break;
+                case KEYCODE_CALL: if (!PhoneService.showCall()) menus.comms.log(); break;
                 case KEYCODE_STAR: menus.comms.dial("*"); break;
                 case KEYCODE_POUND: menus.comms.dial("#"); break;
                 default: return false;

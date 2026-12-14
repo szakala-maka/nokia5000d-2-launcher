@@ -73,6 +73,10 @@ final class Profiles {
         return i==0?"":value(i,12);
     }
     boolean applicationTones() { return value(current(),10).equals("On"); }
+    boolean adjustingKeyTone(int key) {
+        return (key==KEYCODE_DPAD_LEFT || key==KEYCODE_DPAD_RIGHT) && a.page()!=null &&
+                a.page().panel instanceof Form form && form.row==7;
+    }
 
     void keySound(boolean end) {
         int slot=current();
