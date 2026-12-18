@@ -16,7 +16,10 @@ final class HistoryQuery<T> {
     private final String term, digits;
     boolean more;
 
-    HistoryQuery(int page, String search) {
+    final boolean prefixOnly;
+    HistoryQuery(int page,String search) { this(page,search,false); }
+    HistoryQuery(int page,String search,boolean prefixOnly) {
+        this.prefixOnly=prefixOnly;
         skip = page * SIZE;
         term = fold(search.trim());
         digits = CommsDial.normalize(term);
@@ -47,6 +50,10 @@ final class HistoryQuery<T> {
         if (term.isEmpty() || number.toLowerCase(Locale.ROOT).contains(term)) return true;
         if (!digits.isEmpty() && CommsDial.normalize(number).contains(digits)) return true;
         return fold(text).contains(term);
+    }
+
+    boolean prefix(String number,String name) {
+        return fold(name.isEmpty()?number:name).startsWith(term);
     }
 
     boolean person(String number, String name) {

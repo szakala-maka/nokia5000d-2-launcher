@@ -30,6 +30,8 @@ The launcher is designed for a physical keypad like the Qin F22. Version 0.4.0 r
 | Keypad lock | Press Centre then * on standby. Repeat to unlock. The Android screen lock stays separate |
 | Active standby | Down focuses the shortcut bar. Left and Right move. Centre opens. Back leaves the bar |
 | Main menu or lists | D-pad moves. Centre selects. Press 1 to 9 for numbered entries |
+| Names | Press a digit to start a multi-tap prefix search. Centre opens Details |
+| Connected call | Digits edit a number. Use Options > Send DTMF, enter digits and press Centre to send the tones |
 | Softkeys | Menu or F1 is the left softkey. Back or F2 performs the displayed right action |
 | Editing | Press 2 to 9 repeatedly for letters, 0 for space and 1 for punctuation. Use * for symbols and # for case and numbers |
 | Editing | Centre accepts. Clear deletes. Hold Clear to erase the field. Options includes Cancel. Escape cancels on a keyboard |

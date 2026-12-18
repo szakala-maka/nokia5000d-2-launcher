@@ -45,6 +45,10 @@ final class CommsDial implements Ui.Panel {
 
     @Override public void draw(Canvas c, int w, int h) {
         ((Home)ui).screen.popup(c,h-126,122);
+        drawNumber(c,((Home)ui).font,number,cursor,w,h-20);
+    }
+
+    static void drawNumber(Canvas c,NokiaFont font,String number,int cursor,int w,int baseline) {
         int size=number.length()<=16?50:number.length()<=24?32:22;
         int count=size==50?8:size==32?12:16;
         int last=Math.min(3,Math.max(0,(number.length()-1)/count));
@@ -52,13 +56,13 @@ final class CommsDial implements Ui.Panel {
         for(int i=0;i<=last;i++) {
             int end=number.length()-i*count,start=Math.max(0,end-count);
             String line=number.substring(start,end);
-            int y=h-20-i*step;
+            int y=baseline-i*step;
             int face=size;
-            while(face>14 && ui.width(line,face,false)>216) face--;
-            float x=w-10-ui.width(line,face,false);
-            ui.text(c,line,x,y,face,false,0xff000000);
+            while(face>14 && font.width(line,face,false)>216) face--;
+            float x=w-10-font.width(line,face,false);
+            font.draw(c,line,x,y,face,false,0xff000000);
             if(cursor>=start && cursor<end) {
-                float at=x+ui.width(number.substring(start,cursor),face,false);
+                float at=x+font.width(number.substring(start,cursor),face,false);
                 c.drawRect(at,y-face+4,at+2,y+4,new Paint());
             }
         }

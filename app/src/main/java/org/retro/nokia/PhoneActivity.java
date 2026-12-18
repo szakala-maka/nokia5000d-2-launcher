@@ -26,7 +26,7 @@ import static org.retro.nokia.PhoneState.ringing;
 /** Private call task. Leaving it never hangs up a call. */
 @SuppressWarnings("deprecation")
 public final class PhoneActivity extends Activity {
-    enum Page { CALL, OPTIONS, AUDIO, KEYPAD, SIM, WAIT, SUMMARY }
+    enum Page { CALL, OPTIONS, AUDIO, NUMBER, KEYPAD, TONE_OPTIONS, SIM, WAIT, SUMMARY }
     static final String PAD="123456789*0#";
     static final class Item {
         final String text;
@@ -39,7 +39,11 @@ public final class PhoneActivity extends Activity {
     Page page=Page.CALL;
     final List<Item> items=new ArrayList<>();
     int selected;
-    private int lastState=-1, toneKey=-1, sentTones;
+    private int lastState=-1, anchor=-1, volume=-1;
+    private String copied="", notice="";
+    private boolean marking,wasMuted;
+    private PhoneService.Transfer pending;
+    private final CallInput input=new CallInput();
     private PhoneFace face;
     private boolean keypad,resumed,silenced;
     private Call speakerAfterAnswer;
@@ -76,7 +80,21 @@ public final class PhoneActivity extends Activity {
             }
         },"Caller photo").start();
     }
-    private final Runnable timeout=this::stopTone;
+    private final Runnable hideNotice=()->{
+        volume=-1;
+        notice="";
+        redraw();
+    };
+    private final ToneSequence tones=new ToneSequence(new ToneSequence.Output() {
+        public boolean ready() {
+            return resumed && hasWindowFocus() && page==Page.KEYPAD && service!=null &&
+                    call!=null && state(call)==STATE_ACTIVE && service.lines().contains(call);
+        }
+        public void play(char symbol) { service.play(call,symbol); }
+        public void stop() { if (service!=null) service.stopTone(); }
+        public void after(int delay,Runnable tick) { face.postDelayed(tick,delay); }
+        public void finished() { page(Page.CALL); }
+    });
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -108,6 +126,8 @@ public final class PhoneActivity extends Activity {
         if (s==null || s.primary()==null) { finish(); return; }
         if ("answer".equals(intent.getAction())) s.notificationAction(intent);
         keypad=intent.getBooleanExtra("keypad",false);
+        clearInput();
+        pending=keypad?s.take(intent.getStringExtra("transfer")):null;
         call=null;
         if (page==Page.SUMMARY) {
             service=s;
@@ -127,11 +147,13 @@ public final class PhoneActivity extends Activity {
     @Override public void onResume() { super.onResume(); resumed=true; }
     @Override public void onPause() {
         resumed=false;
-        stopTone();
+        cancelSending();
         super.onPause();
     }
     @Override public void onStop() {
         face.removeCallbacks(dismissSummary);
+        clearInput();
+        pending=null;
         if (page==Page.SUMMARY) finish();
         if (service!=null && service.screen==this) service.screen=null;
         service=null;
@@ -143,7 +165,7 @@ public final class PhoneActivity extends Activity {
     }
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (!focused) stopTone();
+        if (!focused) cancelSending();
     }
 
     void changed() {
@@ -163,9 +185,9 @@ public final class PhoneActivity extends Activity {
         if (!service.lines().contains(call) || ringing(state(first)) ||
                 state(first)==STATE_SELECT_PHONE_ACCOUNT || state(call)!=lastState) {
             if (call!=first || lastState!=state(first)) {
-                sentTones=0;
+                clearInput();
                 silenced=false;
-                stopTone();
+                wasMuted=service.muted();
                 if (call!=first) timer=new PhoneState.Timer();
                 call=first;
                 page=Page.CALL;
@@ -176,19 +198,27 @@ public final class PhoneActivity extends Activity {
         timer.observe(lastState,call.getDetails().getConnectTimeMillis(),
                 System.currentTimeMillis(),SystemClock.elapsedRealtime());
         if (lastState==STATE_SELECT_PHONE_ACCOUNT) page=Page.SIM;
-        else if (service.waiting(call)) page=Page.WAIT;
-        else if (keypad && lastState==STATE_ACTIVE) page=Page.KEYPAD;
+        else if (service.waiting(call)) { clearInput(); page=Page.WAIT; }
+        else if (keypad && lastState==STATE_ACTIVE) {
+            page=Page.KEYPAD;
+            if (pending!=null && "tones".equals(pending.target()) && service.matches(call,pending.line()))
+                input.setTones(pending.number());
+        }
+        pending=null;
+        if (page==Page.CALL && lastState==STATE_ACTIVE && wasMuted && !service.muted())
+            overlay(-1,"Unmuted");
+        wasMuted=service.muted();
         keypad=false;
         rebuild();
     }
 
     private void ended() {
+        clearInput();
         if (call==null || !timer.summarize(state(call),resumed && !isFinishing(),CallSettings.summary(this))) {
             finish();
             return;
         }
         String elapsed=PhoneState.duration(timer.durationMillis(SystemClock.elapsedRealtime()));
-        stopTone();
         call=null;
         items.clear();
         updatePhoto("");
@@ -198,8 +228,8 @@ public final class PhoneActivity extends Activity {
     }
 
     private void page(Page value) {
-        stopTone();
-        if (value!=Page.KEYPAD) sentTones=0;
+        tones.cancel();
+        if (value==Page.CALL) clearInput();
         page=value;
         selected=0;
         rebuild();
@@ -213,7 +243,7 @@ public final class PhoneActivity extends Activity {
                 if (ringing(state(c))) {
                     add("Loudspeaker",()->{ speakerAfterAnswer=c; service.answer(c); });
                     add("Answer",()->service.answer(c));
-                    if (Comms.smsNumber(PhoneService.number(c))) add("Send message",()->launcher("message"));
+                    if (Comms.smsNumber(PhoneService.number(c))) add("Send message",()->launcher("message",PhoneService.number(c)));
                     add("Reject",()->service.end(c));
                     break;
                 }
@@ -224,17 +254,35 @@ public final class PhoneActivity extends Activity {
                 if (held || muted) speakerOption();
                 if (!held && canHold) add("Hold",c::hold);
                 if (!muted && canMute) add("Mute",()->service.setMuted(true));
+                String typed=input.text();
+                if (!typed.isEmpty()) {
+                    add("Save",()->launcher("save",typed));
+                    add("Add to contact",()->launcher("add",typed));
+                }
                 add("Contacts",()->launcher("contacts"));
-                add("New call",()->launcher("dial"));
+                add("New call",()->launcher("dial",typed));
                 add("Menu",()->launcher("menu"));
                 add("Lock keypad",()->launcher("lock"));
                 add("End call",()->service.end(c));
-                if (!held) add("Send DTMF",()->page(Page.KEYPAD));
+                if (!held) add("Send DTMF",()->{
+                    input.setTones(typed.startsWith("+")?typed.substring(1):typed);
+                    page(Page.KEYPAD);
+                });
                 if (!held && !muted) speakerOption();
                 if (muted && canMute) add("Unmute",()->service.setMuted(false));
                 if (held && canHold) add("Unhold",c::unhold);
                 if (service.lines().size()>1) add("Other call",()->switchLine(1));
                 if (service.routes().size()>2) add("Audio output",()->page(Page.AUDIO));
+            }
+            case TONE_OPTIONS -> {
+                if (marking) {
+                    add("Cut marked",()->copy(true));
+                    add("Exit marking",this::unmark);
+                } else {
+                    add("Mark text",()->{ marking=true; page(Page.KEYPAD); });
+                    add("Mark all",()->{ marking=true; anchor=0; input.move(CallInput.LIMIT); page(Page.KEYPAD); });
+                    if (!copied.isEmpty()) add("Paste",()->{ input.paste(copied); page(Page.KEYPAD); });
+                }
             }
             case AUDIO -> {
                 service.routes().forEach(this::add);
@@ -273,7 +321,7 @@ public final class PhoneActivity extends Activity {
             other=PhoneState.label(state(next))+" - "+PhoneService.name(next);
         }
         String[] rows=items.stream().map(i->i.text).toArray(String[]::new);
-        if (page==Page.KEYPAD) rows=new String[]{"****************".substring(0,sentTones)};
+        face.editor(input.text(),input.cursor(),anchor,volume,notice);
         String number=PhoneService.number(call);
         updatePhoto(call.getDetails().hasProperty(Details.PROPERTY_CONFERENCE)?"":number);
         face.display(state(call),PhoneService.name(call),number,other,
@@ -284,15 +332,23 @@ public final class PhoneActivity extends Activity {
     String[] keys() {
         if (page==Page.SIM) return new String[]{"",items.isEmpty()?"":"Select","Cancel"};
         if (page==Page.WAIT) return new String[]{"","Select","Cancel"};
-        if (page==Page.KEYPAD) return new String[]{"","","Back"};
+        if (page==Page.KEYPAD) {
+            if (tones.sending()) return new String[]{"","","Stop"};
+            if (marking) return anchor<0?new String[]{"","Start","Back"}:new String[]{"Options","Copy","Unmark"};
+            return input.keys(true);
+        }
+        if (page==Page.NUMBER) return input.keys(false);
         if (!items.isEmpty()) return new String[]{"","Select",page==Page.OPTIONS && !ringing(state(call))?"Exit":"Back"};
         return PhoneState.keys(state(call),service.lines().size()>1,silenced,service.muted(),
                 service.audio().equals("Speaker"));
     }
 
-    private void launcher(String target) {
+    private void launcher(String target) { launcher(target,""); }
+    private void launcher(String target,String digits) {
+        String token=service.prepare(call,target,digits);
+        if (token==null) return;
         startActivity(new Intent(this,Home.class).setAction("org.retro.nokia.CALL_MENU")
-                .putExtra("screen",target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                .putExtra("transfer",token).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         finish();
     }
 
@@ -321,7 +377,7 @@ public final class PhoneActivity extends Activity {
     private void choose(int index) {
         if (index<0 || index>=items.size()) return;
         Runnable action=items.get(index).action;
-        page(Page.CALL);
+        if (page!=Page.TONE_OPTIONS) page(Page.CALL);
         action.run();
     }
 
@@ -337,11 +393,40 @@ public final class PhoneActivity extends Activity {
 
     void soft(int key) {
         if (call==null) return;
+        if (page==Page.NUMBER || page==Page.KEYPAD) {
+            if (tones.sending()) {
+                if (key==2) page(Page.CALL);
+                return;
+            }
+            if (marking) {
+                if (key==2) unmark();
+                else if (key==0 && anchor>=0) page(Page.TONE_OPTIONS);
+                else if (key==1) {
+                    if (anchor<0) { anchor=input.cursor(); rebuild(); }
+                    else copy(false);
+                }
+                return;
+            }
+            if (key==0 && !input.empty()) page(page==Page.NUMBER?Page.OPTIONS:Page.TONE_OPTIONS);
+            else if (key==2) {
+                if (input.empty()) { page(Page.OPTIONS); return; }
+                input.delete();
+                if (input.empty() && page==Page.NUMBER) page(Page.CALL);
+                else rebuild();
+            } else if (key==1) {
+                if (page==Page.NUMBER) launcher("save",input.text());
+                else if (input.empty()) launcher("findTone");
+                else if (tones.send(input.text())) rebuild();
+            }
+            return;
+        }
         if (page!=Page.CALL) {
             if (key==1) choose(selected);
             if (key==2) {
                 if (page==Page.SIM) service.end(call);
                 else if (page==Page.WAIT) choose(1);
+                else if (page==Page.TONE_OPTIONS) page(Page.KEYPAD);
+                else if (page==Page.OPTIONS && !input.empty()) page(Page.NUMBER);
                 else page(Page.CALL);
             }
             return;
@@ -368,27 +453,56 @@ public final class PhoneActivity extends Activity {
         else soft(2);
     }
 
-    private void stopTone() {
-        if (toneKey<0) return;
-        face.removeCallbacks(timeout);
-        if (service!=null) service.stopTone();
-        toneKey=-1;
-        face.invalidate();
+    private void unmark() {
+        anchor=-1;
+        marking=false;
+        page(Page.KEYPAD);
     }
-    void digit(int key,char digit) {
-        if (call==null || state(call)!=STATE_ACTIVE) return;
-        if (page!=Page.CALL && page!=Page.KEYPAD) return;
-        stopTone();
-        if (page!=Page.KEYPAD) page(Page.KEYPAD);
-        service.play(call,digit);
-        sentTones=Math.min(16,sentTones+1);
+    private void copy(boolean cut) {
+        String part=input.slice(anchor);
+        if (!part.isEmpty()) {
+            copied=part; // Private to this editor. Never put access codes on the system clipboard.
+            if (cut) input.cut(anchor);
+        }
+        unmark();
+    }
+    private void clearInput() {
+        tones.cancel();
+        input.reset();
+        marking=false;
+        anchor=-1;
+        copied="";
+        face.removeCallbacks(hideNotice);
+        volume=-1;
+        notice="";
+    }
+    private void cancelSending() {
+        if (tones.sending()) page(Page.CALL);
+    }
+    private void overlay(int bars,String message) {
+        face.removeCallbacks(hideNotice);
+        volume=bars;
+        notice=message;
+        face.postDelayed(hideNotice,2000);
         redraw();
-        toneKey=key;
-        face.postDelayed(timeout,3000);
     }
-    @Override public boolean onKeyUp(int key,KeyEvent e) {
-        if (key==toneKey) { stopTone(); return true; }
-        return super.onKeyUp(key,e);
+    private void volume(boolean up) {
+        AudioManager audio=getSystemService(AudioManager.class);
+        int stream=AudioManager.STREAM_VOICE_CALL;
+        try {
+            audio.adjustStreamVolume(stream,up?AudioManager.ADJUST_RAISE:AudioManager.ADJUST_LOWER,0);
+            int min=Build.VERSION.SDK_INT>=28?audio.getStreamMinVolume(stream):0;
+            overlay(CallOverlay.level(audio.getStreamVolume(stream),min,audio.getStreamMaxVolume(stream)),"");
+        } catch (SecurityException unavailable) {
+            Toast.makeText(this,"Volume unavailable",Toast.LENGTH_SHORT).show();
+        }
+    }
+    private void digit(char digit) {
+        if (state(call)!=STATE_ACTIVE && state(call)!=STATE_HOLDING) return;
+        if (page==Page.CALL) page=Page.NUMBER;
+        if (page!=Page.NUMBER && page!=Page.KEYPAD || marking || tones.sending()) return;
+        input.insert(digit,page==Page.KEYPAD,SystemClock.uptimeMillis());
+        rebuild();
     }
     @Override public boolean onKeyDown(int key,KeyEvent e) {
         boolean repeat=e.getRepeatCount()!=0;
@@ -406,6 +520,21 @@ public final class PhoneActivity extends Activity {
             service.answer(call);
             return true;
         }
+        if (volume>=0 || !notice.isEmpty()) {
+            face.removeCallbacks(hideNotice);
+            hideNotice.run();
+        }
+        if (page==Page.CALL && state(call)==STATE_ACTIVE &&
+                (key==KEYCODE_VOLUME_UP || key==KEYCODE_VOLUME_DOWN)) {
+            volume(key==KEYCODE_VOLUME_UP);
+            return true;
+        }
+        if (repeat && e.getRepeatCount()==1 && (key==KEYCODE_SOFT_RIGHT || key==KEYCODE_F2
+                || key==KEYCODE_BACK || key==KEYCODE_DEL) && !marking && !tones.sending()) {
+            if (page==Page.NUMBER) page(Page.CALL);
+            else if (page==Page.KEYPAD) { input.reset(); rebuild(); }
+            return true;
+        }
         int ch=e.getUnicodeChar();
         if (key==KEYCODE_STAR || key==KEYCODE_NUMPAD_MULTIPLY) ch='*';
         else if (key==KEYCODE_POUND) ch='#';
@@ -414,12 +543,16 @@ public final class PhoneActivity extends Activity {
             else if (key>=KEYCODE_NUMPAD_0 && key<=KEYCODE_NUMPAD_9) ch='0'+key-KEYCODE_NUMPAD_0;
         }
         if (PAD.indexOf(ch)>=0) {
-            if (!repeat && page==Page.OPTIONS && ch>='1' && ch<='9') choose(ch-'1');
-            else if (!repeat) digit(key,(char)ch);
+            if (!repeat && (page==Page.OPTIONS || page==Page.TONE_OPTIONS) && ch>='1' && ch<='9') choose(ch-'1');
+            else if (!repeat) digit((char)ch);
             return true;
         }
         switch (key) {
-            case KEYCODE_CALL -> { if (!repeat) service.answer(call); }
+            case KEYCODE_CALL -> {
+                if (!repeat && page==Page.NUMBER) launcher("newCall",input.text());
+                else if (!repeat) service.answer(call);
+            }
+            case KEYCODE_DEL -> { if (!repeat && (page==Page.NUMBER || page==Page.KEYPAD)) soft(2); }
             case KEYCODE_ENDCALL -> { if (!repeat) service.end(call); }
             case KEYCODE_SOFT_LEFT,KEYCODE_F1,KEYCODE_MENU -> { if (!repeat) soft(0); }
             case KEYCODE_DPAD_CENTER,KEYCODE_ENTER,KEYCODE_NUMPAD_ENTER -> { if (!repeat) soft(1); }
@@ -430,12 +563,13 @@ public final class PhoneActivity extends Activity {
                 if (!items.isEmpty()) {
                     selected=Math.floorMod(selected+delta,items.size());
                     redraw();
+                } else if ((page==Page.NUMBER || page==Page.KEYPAD) && !tones.sending()) {
+                    input.move(delta*((key==KEYCODE_DPAD_UP || key==KEYCODE_DPAD_DOWN)?CallInput.LIMIT:1));
+                    redraw();
                 } else if (page==Page.CALL && !repeat && state(call)==STATE_ACTIVE) {
                     if (key==KEYCODE_DPAD_RIGHT) launcher("calendar");
                     else if (key==KEYCODE_DPAD_LEFT) launcher("compose");
-                    else getSystemService(AudioManager.class).adjustStreamVolume(AudioManager.STREAM_VOICE_CALL,
-                            key==KEYCODE_DPAD_UP?AudioManager.ADJUST_RAISE:AudioManager.ADJUST_LOWER,
-                            AudioManager.FLAG_SHOW_UI);
+                    else volume(key==KEYCODE_DPAD_UP);
                 }
             }
             default -> { return super.onKeyDown(key,e); }

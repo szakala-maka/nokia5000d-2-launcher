@@ -26,12 +26,12 @@ public final class Home extends Activity implements Ui {
         Panel panel;
         Layout layout=Layout.NORMAL;
         String heading="";
-        Runnable call;
+        Runnable call,returnToTones;
         int selected, first;
         String left="", center="Select";
         boolean main, overlay, moving, compact, markable;
         java.util.function.IntPredicate handle;
-        String question, number;
+        String question, number, search;
         String right="Back";
         Page(String name) { title=name; }
         void close() { if (panel!=null) panel.close(); }
@@ -160,6 +160,13 @@ public final class Home extends Activity implements Ui {
         Page p=page();
         p.layout=layout; p.heading=heading; p.call=call;
     }
+    public void directory(String query,java.util.function.IntPredicate handle,int selection) {
+        Page p=page();
+        p.search=query;
+        p.handle=handle;
+        if (selection>=0) p.selected=selection;
+        p.right=query!=null && !query.isEmpty()?"Clear":"Back";
+    }
     public void markable() { page().markable=true; }
     public int selection() { return page().selected; }
     public void options(Runnable build) {
@@ -216,7 +223,8 @@ public final class Home extends Activity implements Ui {
         p.close();
         if (returnFromCall==p) {
             returnFromCall=null;
-            PhoneService.showCall();
+            if (p.returnToTones==null) PhoneService.showCall();
+            else screen.post(p.returnToTones);
         }
         screen.armSaver();
         refresh();

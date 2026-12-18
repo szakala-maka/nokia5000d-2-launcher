@@ -285,19 +285,22 @@ final class Screen extends View {
             if (overlay!=null) {
                 rect(c,0,0,240,h,0x99000000);
                 int count=Math.min(7,overlay.rows.size());
-                int rh=count>=4?32:34;
-                int pad=page!=null && page.panel instanceof NokiaMediaPlayer?7:5;
+                boolean contacts=page!=null && (page.layout==Ui.Layout.CARD || page.layout==Ui.Layout.NAMES);
+                int rh=contacts || count>=4?32:34;
+                int pad=contacts || page!=null && page.panel instanceof NokiaMediaPlayer?7:5;
                 int y=h-KEYS-2-(overlay.question==null?2*pad+count*rh:129);
                 if (overlay.panel!=null) {
                     c.save(); c.translate(0,TOP); c.clipRect(0,0,240,h-TOP-KEYS);
                     overlay.panel.draw(c,240,h-TOP-KEYS); c.restore();
                 } else image(c,popupPath(),0,y,240,h-KEYS-2-y);
+                if (contacts && overlay.rows.size()>count)
+                    scroll(c,y+pad,count*rh,overlay.selected,overlay.rows.size());
                 if (overlay.question!=null)
                     type.draw(c,overlay.question,MenuType.ROW,10,y+29,220,BLACK,Paint.Align.LEFT);
                 else for (int i=Math.max(0,overlay.selected-count+1),j=0;j<count;i++,j++) {
                     int top=y+pad+j*rh;
                     if (i==overlay.selected) image(c,dir+"bar.png",3,top,220,rh);
-                    type.draw(c,overlay.rows.get(i).label,MenuType.ROW,5,top+24,218,
+                    type.draw(c,overlay.rows.get(i).label,MenuType.ROW,5,top+(contacts?23:24),218,
                             i==overlay.selected && ink!=BLACK?WHITE:ink,Paint.Align.LEFT);
                 }
                 page=overlay;
@@ -436,6 +439,17 @@ final class Screen extends View {
         boolean messages=page.layout==Ui.Layout.MESSAGES, calls=page.layout==Ui.Layout.CALLS;
         int start=card?119:LIST_TOP;
         int span=h-KEYS-2-start;
+        boolean view=names && page.compact;
+        if (names && page.search!=null) {
+            span-=40;
+            image(c,"art/pencil.png",64,0,30,22);
+            image(c,"art/names-abc.png",96,2,29,18);
+            image(c,dir+"bar.png",2,h-68,230,38);
+            image(c,"art/names-find.png",8,h-63,22,23);
+            String query=page.search;
+            while (type.measure(query,MenuType.TITLE)>188) query=query.substring(1);
+            type.draw(c,query,MenuType.TITLE,40,h-45,188,ink==BLACK?BLACK:WHITE,Paint.Align.LEFT);
+        }
         if (card) {
             type.draw(c,page.heading,MenuType.ROW,29,90,142,ink,Paint.Align.LEFT);
             image(c,"art/220.png",173,52,46,58);
@@ -452,15 +466,16 @@ final class Screen extends View {
             case "Display","General","Security","Configuration sett." -> true;
             default -> page.main;
         };
-        int rh=names?40:card?34:messages || calls || page.layout==Ui.Layout.FOLDERS?60:cols==3?span/(labelled?3:4):profiles?34:folders || large || page.main?60:48;
+        int rh=view?34:names?40:card?34:messages || calls || page.layout==Ui.Layout.FOLDERS?60:cols==3?span/(labelled?3:4):profiles?34:folders || large || page.main?60:48;
         int visible=span/rh;
+        boolean fullNames=names && !view && n<=visible;
         int line=page.selected/cols,total=(n+cols-1)/cols;
         page.first=Math.max(0,Math.min(Math.max(0,total-visible),Math.min(line,Math.max(page.first,line-visible+1))));
         for (int i=page.first*cols;i<Math.min(n,(page.first+visible)*cols);i++) {
             Row row=page.rows.get(i);
             boolean selected=i==page.selected;
             int top=start+(i/cols-page.first)*rh;
-            int color=selected && (ink!=BLACK || cols==3)?WHITE:ink;
+            int color=selected && !view && (ink!=BLACK || cols==3)?WHITE:ink;
             if (!selected && cols==1 && dir.endsWith("/White impressions/")) color=0xfff1f0f0;
             if (row.action==null) color=ink==BLACK?0x6f000000:0xff666666;
             if (selected && page.moving) color=BLACK;
@@ -476,6 +491,10 @@ final class Screen extends View {
                         MenuType.GRID,x+37,y+78,74,color,Paint.Align.CENTER);
                 continue;
             }
+            if (names && row.label.equals("(no matches)") && n==1) {
+                label(c,row.label,120,top+25,28,false,ink,240,true);
+                continue;
+            }
             if (page.layout!=Ui.Layout.NORMAL && row.label.equals("(empty)") && row.icon==null && n==1) {
                 type.draw(c,row.label,MenuType.ROW,names?120:112,top+23,names?240:224,ink,Paint.Align.CENTER);
                 continue;
@@ -485,13 +504,16 @@ final class Screen extends View {
                 continue;
             }
             if (selected && page.moving) rect(c,0,top,LIST_WIDTH,top+rh,0x80ffffff);
-            else if (selected) image(c,dir+"bar.png",0,top,names && n==1?240:LIST_WIDTH,rh);
+            else if (selected && !view) image(c,dir+"bar.png",0,top,fullNames?240:LIST_WIDTH,rh);
             if (names || card || messages || calls) {
-                int left=row.icon==null?2:card?31:29;
-                if (row.icon!=null) image(c,row.icon,card?2:0,top+(card?5:3),24,24);
-                int max=(names && n==1?238:222)-left;
+                int left=row.icon==null?(names?3:2):card || view?31:29;
+                if (row.icon!=null) {
+                    if (row.icon.equals("art/contact-name.png")) image(c,row.icon,3,top+3,22,22);
+                    else image(c,row.icon,card?2:0,top+(card?5:3),24,24);
+                }
+                int max=(fullNames?238:222)-left;
                 String size=a.get("display.font."+(names || card?"Contacts":"Messaging"),"Normal font");
-                int baseline=top+(names?28:card?23:24);
+                int baseline=top+(view?22:names?28:card?23:24);
                 int titleWidth=messages && row.icon!=null?Math.min(max,168):max;
                 if (calls || size.equals("Normal font"))
                     type.draw(c,row.label,MenuType.ROW,left,baseline,titleWidth,color,Paint.Align.LEFT);
@@ -531,21 +553,25 @@ final class Screen extends View {
                 if (!row.detail.isEmpty()) label(c,row.detail,left,top+43,14,false,color,LIST_WIDTH-left,false);
             }
         }
-        if (total>1 || ((page.compact || messages || calls || page.layout==Ui.Layout.FOLDERS) && total==1)) {
+        if (!fullNames && (total>1 || ((page.compact || messages || calls || page.layout==Ui.Layout.FOLDERS) && total==1))) {
             // Even with three visible rows, the firmware reserves a fourth grid step.
             int steps=cols==3?Math.max(4,total):total;
-            int thumb=Math.max(12,span/steps), y=start+span*line/steps;
-            if (ink==BLACK) {
-                rect(c,233,start,235,start+span,0x89000000);
-                rect(c,232,y,236,y+thumb,BLACK);
-            }
-            else {
-                image(c,"art/25.png",SCROLL_X,start,15,span-2);
-                image(c,"art/26.png",SCROLL_X,start+span-2,15,2);
-                image(c,"art/24.png",SCROLL_X,y,15,3);
-                image(c,"art/22.png",SCROLL_X,y+3,15,thumb-6);
-                image(c,"art/23.png",SCROLL_X,y+thumb-3,15,3);
-            }
+            scroll(c,start,span,line,steps);
+        }
+    }
+
+    private void scroll(Canvas c,int start,int span,int line,int steps) {
+        int thumb=Math.max(12,span/steps), y=start+Math.min(span-thumb,span*line/steps);
+        if (ink==BLACK) {
+            rect(c,233,start,235,start+span,0x89000000);
+            rect(c,232,y,236,y+thumb,BLACK);
+        }
+        else {
+            image(c,"art/25.png",SCROLL_X,start,15,span-2);
+            image(c,"art/26.png",SCROLL_X,start+span-2,15,2);
+            image(c,"art/24.png",SCROLL_X,y,15,3);
+            image(c,"art/22.png",SCROLL_X,y+3,15,thumb-6);
+            image(c,"art/23.png",SCROLL_X,y+thumb-3,15,3);
         }
     }
 }

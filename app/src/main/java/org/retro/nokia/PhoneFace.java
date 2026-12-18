@@ -17,6 +17,17 @@ import static org.retro.nokia.PhoneActivity.Page;
 /** A 240-wide LCD. The view receives presentation data only, never Telecom handles. */
 final class PhoneFace extends View {
     private final MenuType type;
+    private final NokiaFont font;
+    private String digits="",notice="";
+    private int cursor,anchor=-1,bars=-1;
+
+    void editor(String digits,int cursor,int anchor,int bars,String notice) {
+        this.digits=digits;
+        this.cursor=cursor;
+        this.anchor=anchor;
+        this.bars=bars;
+        this.notice=notice;
+    }
     private final Paint paint=new Paint();
     private final Map<String,Bitmap> images=new HashMap<>();
     private final Rect src=new Rect(),dst=new Rect();
@@ -39,7 +50,8 @@ final class PhoneFace extends View {
 
     PhoneFace(Context context) {
         super(context);
-        type=new MenuType(context,new NokiaFont(context));
+        font=new NokiaFont(context);
+        type=new MenuType(context,font);
         setBackgroundColor(Color.BLACK);
         setLayerType(LAYER_TYPE_SOFTWARE,null);
         setDefaultFocusHighlightEnabled(false);
@@ -130,7 +142,7 @@ final class PhoneFace extends View {
         image(c,"art/battery"+Math.min(4,Math.max(1,(battery+24)/25))+".png",38,0,24,22);
         if (page!=Page.SUMMARY && !PhoneState.ringing(state)) image(c,"art/handset.png",64,0,21,22);
         int accessory=PhoneState.ringing(state)?64:85;
-        switch (route) {
+        if (page!=Page.KEYPAD && page!=Page.TONE_OPTIONS) switch (route) {
             case "Speaker" -> image(c,"art/speaker.png",accessory,0,27,22);
             case "Headset" -> image(c,"art/headset.png",accessory,0,27,22);
             case "Bluetooth" -> image(c,"art/518.png",accessory,0,22,22);
@@ -155,7 +167,7 @@ final class PhoneFace extends View {
         c.scale(scale,scale);
         c.clipRect(0,0,240,h);
         long now=SystemClock.uptimeMillis();
-        boolean panel=page==Page.CALL || page==Page.OPTIONS || page==Page.SUMMARY;
+        boolean panel=page==Page.CALL || page==Page.NUMBER || page==Page.OPTIONS || page==Page.SUMMARY;
         if (panel) {
             // Use the theme wallpaper even over Android's lockscreen. Never expose a private gallery image.
             Bitmap wall=load(dir+"wall.png");
@@ -169,7 +181,21 @@ final class PhoneFace extends View {
         } else image(c,dir+"list.png",0,0,240,h);
         status(c,now,panel);
         if (panel && page!=Page.SUMMARY) summary(c,now-started);
-        if (page==Page.SUMMARY) {
+        if (page==Page.CALL && (bars>=0 || !notice.isEmpty())) {
+            image(c,"art/808.png",0,h-26,240,26);
+            String path=popup();
+            CallOverlay.draw(c,type,load(path.equals("themes/Blue Impressions/popup.png")?
+                    "calloverlay/popup.png":path),"Headset".equals(route)?load("calloverlay/headset.png"):null,
+                    load("calloverlay/indicators.png"),h,bars,notice);
+            c.restore();
+            postInvalidateDelayed(1000);
+            return;
+        }
+        if (page==Page.NUMBER) {
+            c.drawColor(0x99000000);
+            image(c,popup(),2,h-152,236,122);
+            CommsDial.drawNumber(c,font,digits,cursor,240,h-46);
+        } else if (page==Page.SUMMARY) {
             c.drawColor(0x80000000);
             image(c,popup(),2,h-158,236,130);
             type.draw(c,"Call ended",MenuType.ROW,10,h-130,210,Color.BLACK,LEFT);
@@ -206,7 +232,7 @@ final class PhoneFace extends View {
             image(c,dir+"bar.png",0,top-74,240,73);
             type.draw(c,other,MenuType.DETAIL,30,top-31,207,ink==Color.BLACK?ink:Color.WHITE,LEFT);
         }
-        if (page==Page.OPTIONS) return;
+        if (page==Page.OPTIONS || page==Page.NUMBER) return;
         image(c,popup(),0,top,240,active?69:h-28-top);
         if (active) {
             image(c,state==STATE_HOLDING?"art/on-hold.png":"art/in-call.png",3,top+7,24,24);
@@ -249,17 +275,39 @@ final class PhoneFace extends View {
         return load(path)==null?"themes/Blue Impressions/popup.png":path;
     }
 
+    private void field(Canvas c) {
+        int start=0,end=digits.length();
+        while (type.measure(digits.substring(start,end),MenuType.ROW)>218) {
+            if (start<cursor) start++;
+            else end--;
+        }
+        String shown=digits.substring(start,end);
+        int x=230-type.measure(shown,MenuType.ROW);
+        int caret=x+type.measure(digits.substring(start,cursor),MenuType.ROW);
+        int y=h-43;
+        type.draw(c,shown,MenuType.ROW,x,y,218,Color.BLACK,LEFT);
+        if (anchor>=0 && anchor!=cursor) {
+            int from=Math.max(start,Math.min(cursor,anchor)),to=Math.min(end,Math.max(cursor,anchor));
+            int left=x+type.measure(digits.substring(start,from),MenuType.ROW);
+            int right=x+type.measure(digits.substring(start,to),MenuType.ROW);
+            paint.setColor(0xff6bcfff);
+            c.drawRect(left,y-23,right,y+5,paint);
+            paint.setColor(Color.BLACK);
+            type.draw(c,digits.substring(from,to),MenuType.ROW,left,y,218,Color.WHITE,LEFT);
+        } else if (cursor<digits.length()) c.drawRect(caret,y-21,caret+2,y+4,paint);
+    }
+
     private void menu(Canvas c) {
-        if (page==Page.KEYPAD) {
+        if (page==Page.KEYPAD || page==Page.TONE_OPTIONS) {
             image(c,"art/pencil.png",85,0,30,22);
             image(c,"art/mode-numbers.png",117,2,28,18);
             type.draw(c,"Send DTMF",MenuType.TITLE,2,40,220,ink,LEFT);
             image(c,popup(),2,h-162,236,134);
             type.draw(c,"Number:",MenuType.ROW,10,h-130,220,Color.BLACK,LEFT);
-            type.draw(c,rows[0],MenuType.ROW,230,h-43,218,Color.BLACK,RIGHT);
-            return;
+            field(c);
+            if (page==Page.KEYPAD) return;
         }
-        boolean popup=page==Page.OPTIONS;
+        boolean popup=page==Page.OPTIONS || page==Page.TONE_OPTIONS;
         int count=Math.min(7,rows.length);
         int rh=popup?32:34;
         int y=48;

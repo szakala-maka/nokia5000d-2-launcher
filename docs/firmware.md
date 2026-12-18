@@ -36,6 +36,7 @@ Use the source environment with Unicorn 2.1.4 and Pillow. Put the three extracte
 
 ```powershell
 python tools/rm362/call_lcd.py outgoing
+python tools/rm362/call_lcd.py editors
 python tools/rm362/call_lcd.py hold
 python tools/rm362/call_lcd.py silence
 python tools/rm362/call_lcd.py answer-options
@@ -44,7 +45,11 @@ python tools/rm362/call_lcd.py waiting
 
 The guest receives incoming events 0x0103 followed by 0x0105 or 0x0106. Outgoing and connected applications receive matching 0x010E and 0x010F data. Calls use the original dispatch return site at 0x014DD364. This verifies rendering and some key actions only. The model can reset during further transitions such as call release. There is no live SIM or call audio.
 
-For the Android half, save full 480 by 640 fixture screenshots named by scene number in `build/phone-preview`, e.g. `0.png`. Run `python tools/phone-preview/check.py --output build/call-pairs` to check the nine panels and make side-by-side images. The error thresholds allow for timing, glyph rasterisation and colour conversion. The check excludes the operator, wallpaper and softkeys. Review the pairs for wording and control order.
+For the Android half, save full 480 by 640 fixture screenshots named by scene number in `build/phone-preview`, e.g. `0.png`. Run `python tools/phone-preview/check.py --output build/call-pairs` to check the sixteen panels and make side-by-side images. The error thresholds allow for timing, glyph rasterisation and colour conversion. The check excludes the operator, wallpaper and softkeys. Review the pairs for wording and control order.
+
+The editors replay enters 5 during a simulated connected call, opens Options, clears the number, adjusts volume and opens Send DTMF. It enters 567 and opens the marking menu without transmitting anything. Run `python tools/call_overlay_art.py` after the outgoing and editors captures and the graphics extraction to regenerate the volume and unmute sprites.
+
+Run `python tools/rm362/names_lcd.py` with the same environment for the original phonebook. The script uses keypad input to enter two fictional contacts in guest RAM, select their numbers and names, open Options and filter the list. The resulting LCD frames are in `build/names-lcd`.
 
 ## What executes
 

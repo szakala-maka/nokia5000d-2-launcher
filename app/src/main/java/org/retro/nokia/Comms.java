@@ -151,6 +151,8 @@ final class Comms {
         });
     }
 
+    void pickNumber(Consumer<String> picked) { browser.names("",picked); }
+
     void names() { browser.names("", null); }
 
     void openContacts() {

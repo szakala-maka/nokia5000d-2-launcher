@@ -16,6 +16,7 @@ interface Ui {
     default void options(Runnable build) { compact("Options",build); }
     enum Layout { NORMAL, SONGS, NAMES, CARD, MESSAGES, CALLS, FOLDERS }
     default void layout(Layout layout, String heading, Runnable call) {}
+    default void directory(String query,java.util.function.IntPredicate handle,int selection) {}
     default void markable() {}
     default int selection() { return 0; }
     void item(String label, Runnable action);

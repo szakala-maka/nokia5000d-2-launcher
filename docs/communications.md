@@ -14,7 +14,8 @@ Allow call and message notifications. Android 14 and later may also require **Fu
 * Centre answers. The right softkey first silences an incoming call and then changes to Reject. Options silences ringing and opens Loudspeaker, Answer, Send message and Reject where available. Send message opens a composer and requires a separate send action.
 * During a call, Centre opens Menu. Exit returns to the call. Right on the D-pad opens Calendar. Up and Down adjust Android call volume. The right softkey switches speaker and handset, unmutes a muted call or resumes a held call.
 * **End a connected call with the red key or Options > End call.** Some Android devices intercept the red key. An ongoing call notification also provides an end action. Hold, mute and audio routes depend on Telecom capabilities.
-* Digits, * and # send tones immediately. The launcher masks them on the Send DTMF screen. Back exits tone entry. This differs from the original handset, where typing a digit opened number entry and Options > Send DTMF used a separate editable form.
+* Digits during a connected call open **Options / Save / Clear**. Use Left and Right to edit the number. Press Centre to save it or choose **Options > Send DTMF** to use it for tones. The green key requests another call with confirmation.
+* For an automated phone menu, choose **Options > Send DTMF**. Enter the digits or use Search to pick a contact number. **Digits are visible on screen.** Centre sends only when labelled DTMF. Stop cancels the rest of the sequence. Leaving the call screen during playback also cancels it. Mark text, Mark all, Copy, Cut marked and Paste use a temporary buffer private to the editor.
 * For an existing call, use its Android notification. The green key on standby also attempts to reopen the call. The call window blocks screenshots to keep caller details private.
 * **Names → Options** offers search, favourites and new contacts. Saving asks for confirmation. Editing affects one number and the associated name. Use Android's editor for linked accounts and other fields. **Log → All calls → Options** provides search and call filters. Lists load 24 entries per page.
 
@@ -36,11 +37,27 @@ Each pair shows the **03.50 EJ firmware on the left** and the **Android renderer
 
 The firmware selected templates 0x113E for incoming calls, 0x118B for outgoing calls and 0x0C38 for a connected call. The panels start at LCD rows 209, 204 and 214 respectively. The 12-pixel strip animates while ringing and dialling. The connected panel shows In call without the strip. Timing, colour quantisation, network, headset and battery indicators can differ. The timer, summary and photo positioning remain approximations. The Android layout extends vertically for tall screens.
 
-These additional Android examples show tone entry, the optional timer and the optional summary.
+### In-call editors and volume in 0.16.0
 
-![DTMF](screens/call-tones.png) ![Timer](screens/call-timer.png) ![Summary](screens/call-summary.png)
+The offline guest is on the left. The Android test app on the right renders the same fictional call with the production drawing code.
 
-See [offline call captures](firmware.md#offline-call-captures) for the firmware procedure. For Android, build the separate permission-free test app with `gradlew -I tools/phone-preview/preview.gradle :app:assembleDebug` and install the debug APK on a test device. Run `adb shell am start -S -W -n org.retro.nokia.fixture/org.retro.nokia.PhonePreview --ei scene 0`. Scenes 0 through 7 show incoming, outgoing, connected, muted, options, tone entry, held and summary. Scenes 9 through 12 show the timer, silence, incoming options and waiting. The published call activity keeps screenshot protection enabled.
+| State | Firmware and Android |
+| --- | --- |
+| Number entry | ![Edit a number](screens/call-number.png) |
+| Options with a number | ![Number options](screens/call-number-options.png) |
+| Search for tones | ![Empty Send DTMF form](screens/call-tones.png) |
+| Enter tones | ![Typed tones](screens/call-filled.png) |
+| Mark text | ![Marking options](screens/call-mark.png) |
+| Voice volume | ![Volume](screens/call-volume.png) |
+| Unmuted | ![Unmute confirmation](screens/call-unmuted.png) |
+
+The firmware had no modem. The Android implementation uses 150 ms tones with a 100 ms gap. The volume scale maps the available Android voice range to ten bars. Notice timing and tone timing are approximations.
+
+These additional Android examples show the optional timer and summary.
+
+![Timer](screens/call-timer.png) ![Summary](screens/call-summary.png)
+
+See [offline call captures](firmware.md#offline-call-captures) for the firmware procedure. For Android, build the separate permission-free test app with `gradlew -I tools/phone-preview/preview.gradle :app:assembleDebug` and install the debug APK on a test device. Run `adb shell am start -S -W -n org.retro.nokia.fixture/org.retro.nokia.PhonePreview --ei scene 0`. Scenes 0 through 7 show incoming, outgoing, connected, muted, options, tone entry, held and summary. Scenes 9 through 12 show the timer, silence, incoming options and waiting. Scenes 13 through 18 show number entry, empty Send DTMF, volume, unmuted, marking and number options. The published call activity keeps screenshot protection enabled.
 
 The virtual Android modem checks covered incoming calls, answer by digit, silence, rejection, mute, unmute, tone entry, Menu and return, end and summary dismissal. A real network, physical keypad, simultaneous calls, headset audio and locked-device behavior still need testing.
 
@@ -62,6 +79,27 @@ The left side shows the 03.50 EJ firmware on the Windows workbench. The right sh
 ![Typing](screens/compare-comm-typed.png)
 ![Options](screens/compare-comm-message-actions.png)
 
+
+### Names and contact menus in 0.16.0
+
+Press a digit in Names to start an inline search. Repeated presses cycle letters. The search matches the start of the displayed name. Clear removes a letter. Back closes the empty box. Choose View all on an unsuccessful search to reset it.
+
+Options changes when the name or a number is selected. Mark and Mark all track selection across pages. Android Contacts handles account operations, group creation, deletion and additional fields. These actions depend on the installed contact editor. Send business card asks before sharing the full vCard. The ordinary Copy number action uses Android's clipboard.
+
+The firmware phonebook on the left and the Android phonebook on the right use different fictional contacts. Their clocks, operator status, contact data and number of fields differ. Extra Android actions below the original number options change the scrollbar height.
+
+| State | Firmware and Android |
+| --- | --- |
+| Names | ![Names](screens/names-names.png) |
+| Options | ![Names options](screens/names-options.png) |
+| Search | ![Inline search](screens/names-search.png) |
+| No matches | ![No matches](screens/names-miss.png) |
+| Contact details | ![Card](screens/names-card.png) |
+| Number selected | ![Number menu](screens/names-number-options.png) |
+| Name selected | ![Name menu](screens/names-name-options.png) |
+| View name | ![Name field](screens/names-name-view.png) |
+
+Run `python tools/names_smoke.py emulator-5570` on a dedicated Nokia5000Preview with a fictional phonebook and read access to contacts. The test saves LCD captures locally.
 
 ### Inside folders and contacts in 0.12.0
 

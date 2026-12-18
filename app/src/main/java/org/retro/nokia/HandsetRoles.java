@@ -102,20 +102,34 @@ final class HandsetRoles {
         if ("org.retro.nokia.CALL_MENU".equals(action)) {
             PhoneService phone=PhoneService.current();
             if (phone==null || phone.primary()==null) return;
-            String screen=i.getStringExtra("screen");
-            if (screen==null) return;
+            PhoneService.Transfer transfer=phone.take(i.getStringExtra("transfer"));
+            if (transfer==null) return;
+            String screen=transfer.target();
+            String input=transfer.number();
             Home.Page prior=home.page();
             switch (screen) {
                 case "menu" -> home.menus.main();
                 case "contacts" -> comms.contacts();
-                case "dial" -> comms.dial("");
+                case "dial" -> comms.dial(input);
+                case "save" -> comms.saveContact(input);
+                case "add" -> home.launch(new Intent(Intent.ACTION_INSERT_OR_EDIT)
+                        .setType(android.provider.ContactsContract.Contacts.CONTENT_ITEM_TYPE)
+                        .putExtra(android.provider.ContactsContract.Intents.Insert.PHONE,input));
+                case "write" -> comms.write(input);
+                case "newCall" -> comms.call(input);
+                case "countdown" -> home.menus.org.countdown();
+                case "findTone" -> {
+                    String[] result={""};
+                    comms.pickNumber(number->{
+                        String normalized=CommsDial.normalize(number);
+                        result[0]=normalized.startsWith("+")?normalized.substring(1):normalized;
+                    });
+                    home.page().returnToTones=()->PhoneService.returnTones(transfer.line(),result[0]);
+                }
                 case "calendar" -> home.menus.org.calendar();
                 case "compose" -> comms.compose();
                 case "lock" -> home.guard.lock();
-                case "message" -> {
-                    String number=PhoneService.number(phone.primary());
-                    if (Comms.smsNumber(number)) comms.write(number);
-                }
+                case "message" -> { if (Comms.smsNumber(input)) comms.write(input); }
             }
             if (home.page()!=prior) home.returnFromCall=home.page();
         } else if (Intent.ACTION_DIAL.equals(action) || (Intent.ACTION_VIEW.equals(action) && "tel".equals(i.getScheme()))) {

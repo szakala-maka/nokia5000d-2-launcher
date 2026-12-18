@@ -9,10 +9,17 @@ SCENES = [
     (2, "normal-active", "active", 214, 283),
     (3, "muted", "muted", 214, 283),
     (4, "options", "options", 54, 292),
+    (5, "filled", "filled", 158, 292),
     (6, "hold-ind", "held", 214, 283),
     (10, "silence", "silenced", 209, 292),
     (11, "answer-options", "answer-options", 150, 292),
     (12, "waiting", "waiting", 209, 292),
+    (13, "number", "number", 168, 290),
+    (14, "tones", "tones", 158, 292),
+    (15, "volume", "volume", 96, 292),
+    (16, "unmuted", "unmuted", 162, 292),
+    (17, "mark", "mark", 214, 292),
+    (18, "number-options", "number-options", 54, 292),
 ]
 
 

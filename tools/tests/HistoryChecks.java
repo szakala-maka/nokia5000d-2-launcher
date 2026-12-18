@@ -38,6 +38,9 @@ public final class HistoryChecks {
         check(!new HistoryQuery<>(0, "555123").person("", "Private number"));
         check(!new HistoryQuery<>(0, "%").matches("123", "test"));
         check(new HistoryQuery<>(0, "   ").matches("", ""));
+        check(new HistoryQuery<>(0,"AD",true).prefix("555","Ad Tggm"));
+        check(!new HistoryQuery<>(0,"T",true).prefix("555","Ad Tggm"));
+        check(new HistoryQuery<>(0,"55",true).prefix("555",""));
         System.out.println("History checks passed");
     }
 }

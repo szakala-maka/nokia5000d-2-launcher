@@ -113,7 +113,21 @@ class CallLab:
         self.capture("normal-out")
         self.status(OUTGOING, 8)
         self.capture("normal-active")
-        if scene == "hold":
+        if scene == "editors":
+            self.press("5")
+            self.capture("number")
+            self.press("F1")
+            self.capture("number-options")
+            self.press("F2", "F2", "Up")
+            self.capture("volume")
+            self.machine.run(300)
+            self.press("F1", "Up", "Up", "Return")
+            self.capture("tones")
+            self.press("5", "6", "7")
+            self.capture("filled")
+            self.press("F1")
+            self.capture("mark")
+        elif scene == "hold":
             self.status(CONNECTED, 12)
             self.capture("hold-ind")
         else:
@@ -121,6 +135,9 @@ class CallLab:
             self.capture("options")
             self.press("Down", "Return")
             self.capture("muted")
+            self.machine.run(300)  # let the mute indication settle before F2
+            self.press("F2")
+            self.capture("unmuted")
 
     def status(self, target, state):
         self.state = state
@@ -133,13 +150,13 @@ class CallLab:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scene", choices=["outgoing", "hold", "silence", "answer-options", "waiting"])
+    parser.add_argument("scene", choices=["outgoing", "editors", "hold", "silence", "answer-options", "waiting"])
     parser.add_argument("--mcu", default="build/0350/rm362__03.50.mcusw")
     parser.add_argument("--output", type=Path, default=Path("build/call-lcd"))
     args = parser.parse_args()
     lab = CallLab(args.mcu, args.output)
     lab.boot()
-    if args.scene in ("outgoing", "hold"):
+    if args.scene in ("outgoing", "editors", "hold"):
         lab.outgoing(args.scene)
     else:
         lab.incoming(args.scene)

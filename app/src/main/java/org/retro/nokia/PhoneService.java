@@ -27,6 +27,33 @@ public final class PhoneService extends InCallService {
     private List<CallEndpoint> endpoints=Collections.emptyList();
     PhoneActivity screen;
 
+    // Home is exported. Only accept one-shot transfers initiated by our private
+    // call UI, tied to the same live line. No numbers in launcher intents.
+    record Transfer(String token,String line,String target,String number) {}
+    private Transfer transfer;
+
+    String prepare(Call call,String target,String number) {
+        String line=tracked.get(call);
+        if (line==null) return null;
+        transfer=new Transfer(UUID.randomUUID().toString(),line,target,number);
+        return transfer.token();
+    }
+
+    Transfer take(String token) {
+        if (transfer==null || !transfer.token().equals(token)) return null;
+        Transfer value=transfer;
+        transfer=null;
+        return tracked.containsValue(value.line())?value:null;
+    }
+
+    static void returnTones(String line,String digits) {
+        PhoneService s=current;
+        if (s==null || s.primary()==null || !s.isDialler()) return;
+        Call call=s.primary();
+        if (!line.equals(s.tracked.get(call)) || state(call)!=STATE_ACTIVE) { s.open(false); return; }
+        s.open(true,s.prepare(call,"tones",digits));
+    }
+
     /** Optional launcher integration when the user has left the call screen. */
     static boolean showCall() {
         PhoneService s=current;
@@ -71,6 +98,7 @@ public final class PhoneService extends InCallService {
     private void release() {
         stopTone();
         for (Call c:tracked.keySet()) c.unregisterCallback(callback);
+        transfer=null;
         tracked.clear();
         waiting.clear();
         visible.clear();
@@ -113,19 +141,23 @@ public final class PhoneService extends InCallService {
     }
 
     @Override public void onCallRemoved(Call c) {
-        if (tracked.remove(c)==null) return;
+        String line=tracked.remove(c);
+        if (line==null) return;
+        if (transfer!=null && line.equals(transfer.line())) transfer=null;
         c.unregisterCallback(callback);
         waiting.remove(c);
         refresh();
     }
     @Override public void onBringToForeground(boolean showDialpad) { open(showDialpad); }
 
-    void open(boolean keypad) {
+    void open(boolean keypad) { open(keypad,null); }
+
+    private void open(boolean keypad,String token) {
         if (primary()==null) return;
         try {
             startActivity(new Intent(this,PhoneActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .putExtra("keypad",keypad));
+                    .putExtra("keypad",keypad).putExtra("transfer",token));
         } catch (SecurityException ignored) {
             // The ongoing notification also opens the UI on restricted devices.
         }
@@ -144,6 +176,10 @@ public final class PhoneService extends InCallService {
         if (primary()==null) notifications.clear();
         else notifications.update(primary(),tracked.get(primary()));
         if (screen!=null) screen.changed();
+    }
+
+    boolean matches(Call call,String line) {
+        return line!=null && line.equals(tracked.get(call)) && visible.contains(call);
     }
 
     Call primary() { return visible.isEmpty()?null:visible.get(0); }

@@ -3,7 +3,6 @@ package org.retro.nokia;
 import android.Manifest;
 import android.content.ContentValues;
 import android.content.ContentUris;
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
@@ -18,6 +17,7 @@ import android.provider.ContactsContract.Data;
 import android.provider.ContactsContract.Groups;
 import android.provider.Telephony.Sms;
 import android.text.InputType;
+import android.view.KeyEvent;
 
 import java.time.Instant;
 import java.time.ZoneId;
@@ -38,12 +38,14 @@ final class CommsBrowser {
     static final String SURNAME_FIRST = "comms.surnameFirst";
     private final Ui ui;
     private final Comms comms;
+    private final ContactActions contacts;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private CancellationSignal active;
 
     CommsBrowser(Ui ui, Comms comms) {
         this.ui = ui;
         this.comms = comms;
+        contacts = new ContactActions(ui, comms, () -> contactRevision++);
     }
 
     void close() {
@@ -82,23 +84,26 @@ final class CommsBrowser {
             { search = filter == null ? "" : filter; }
             boolean starred;
             final boolean directory=contactId==null && picked==null;
+            final ContactActions.Marks marks = new ContactActions.Marks();
+            @Override void filterChanged() { marks.setAll(false); }
+            @Override String icon(Row row) {
+                return directory ? marks.icon(row.contact.markKey()) : row.icon;
+            }
             @Override Layout layout() { return directory?Layout.NAMES:Layout.MESSAGES; }
             @Override String center() { return directory?"Details":"Select"; }
             @Override void toolsForRow(Row row) {
-                if (directory && row!=null) {
-                    String number=CommsDial.normalize(row.detail);
-                    if (Comms.smsNumber(number)) option("Send message",()->comms.write(number));
-                    option("Call",row.call);
-                }
+                if (!directory) return;
+                contacts.names(this::option, row == null ? null : row.contact, marks);
+                if (row != null) option("Call",row.call);
             }
 
             @Override void tools() {
                 if (contactId == null) {
                     option(starred ? "All names" : "Favourites", () -> {
                         starred = !starred;
+                        filterChanged();
                         go(0);
                     });
-                    if (picked == null) option("Add new contact", () -> saveContact(""));
                 }
             }
 
@@ -107,16 +112,16 @@ final class CommsBrowser {
                 String sort = surname ? Phone.SORT_KEY_ALTERNATIVE : Phone.SORT_KEY_PRIMARY;
                 HashSet<String> seen=new HashSet<>();
                 scan(token, Phone.CONTENT_URI, new String[]{name, Phone.NUMBER, Phone._ID, Phone.TYPE,
-                        Phone.LABEL, Phone.CONTACT_ID}, contactId != null ? Phone.CONTACT_ID + " = ?" :
+                        Phone.LABEL, Phone.CONTACT_ID, Phone.LOOKUP_KEY}, contactId != null ? Phone.CONTACT_ID + " = ?" :
                         starred ? Phone.STARRED + " = 1" : null, contactId == null ? null : new String[]{contactId},
                         sort + " ASC, " + Phone.IS_SUPER_PRIMARY+" DESC, "+Phone._ID + " ASC", directory?0:page.takeOffset(), c -> {
                     String number = value(c, 1), display = value(c, 0);
-                    if (!page.person(number, display)) return true;
+                    if (directory && page.prefixOnly ? !page.prefix(number,display) : !page.person(number, display)) return true;
                     String owner=value(c,5);
                     if (directory && !seen.add(owner)) return true;
                     return page.add(() -> {
                         String label = display.isEmpty() ? number : display;
-                        return new Row(directory?null:phoneArt(c.getInt(3),false),label,number,
+                        Row row = new Row(directory?null:phoneArt(c.getInt(3),false),label,number,
                                 ()->comms.call(CommsDial.normalize(number)), () -> {
                             if (picked == null) person(owner,number);
                             else if (Comms.smsNumber(CommsDial.normalize(number))) {
@@ -124,6 +129,12 @@ final class CommsBrowser {
                                 picked.accept(number);
                             } else ui.note("Invalid phone number");
                         });
+                        if (directory) {
+                            String key = value(c,6);
+                            row.contact = new ContactActions.Contact(label,number,key,owner,
+                                    ContactsContract.Contacts.getLookupUri(c.getLong(5),key));
+                        }
+                        return row;
                     });
                 });
             }
@@ -186,14 +197,11 @@ final class CommsBrowser {
             @Override void toolsForRow(Row row) {
                 if (entries.isEmpty() || row==null) return;
                 int at=result.rows.indexOf(row);
-                ContactEditor.Entry entry=entries.get(at<entries.size()?at:0);
-                String dial=CommsDial.normalize(entry.number);
-                if (entry.lookup!=null) option("Add detail",()->ui.launch(new Intent(Intent.ACTION_EDIT,entry.lookup)));
-                if (Comms.smsNumber(dial)) option("Send message",()->comms.write(dial));
-                option("Edit",()->edit(entry));
-                option("View",()->ui.info("Details",heading+"\n"+entry.number));
-                option("Edit number",()->comms.dial(dial));
-                if (entry.lookup!=null) option("View in Android",()->ui.launch(new Intent(Intent.ACTION_VIEW,entry.lookup)));
+                if (at < 0) return;
+                boolean name = at == entries.size();
+                int index = name ? 0 : at;
+                ContactEditor.Entry entry = entries.get(index);
+                contacts.details(this::option, result.rows.get(index).contact, name, () -> edit(entry), row.view);
             }
 
             @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
@@ -212,13 +220,25 @@ final class CommsBrowser {
                     boolean primary=number.equals(preferred);
                     int at=primary?0:entries.size();
                     entries.add(at,entry);
-                    page.rows.add(at,new Row(phoneArt(c.getInt(4),primary),number,phoneLabel(c,4,5),call,call));
+                    Row row = new Row(phoneArt(c.getInt(4),primary),number,phoneLabel(c,4,5),call,call);
+                    row.contact = new ContactActions.Contact(heading,number,value(c,3),id,uri);
+                    row.view = () -> view(row.icon,number);
+                    page.rows.add(at,row);
                     return true;
                 });
                 if (!page.rows.isEmpty()) {
-                    page.rows.add(new Row("art/contact-name.png",heading,"",page.rows.get(0).call,
-                            ()->ui.info("Name",heading)));
+                    Row name = new Row("art/contact-name.png",heading,"",page.rows.get(0).call,
+                            () -> view("art/contact-name.png",heading));
+                    name.view = name.open;
+                    page.rows.add(name);
                 }
+            }
+            void view(String icon, String label) {
+                ui.compact(heading, () -> {
+                    ui.layout(Layout.NAMES,"",null);
+                    ui.icon(icon,label,"",ui::back);
+                    ui.soft("",null,"");
+                });
             }
         }.open();
     }
@@ -605,6 +625,8 @@ final class CommsBrowser {
     private static final class Row {
         final String icon, label, detail;
         final Runnable call, open;
+        ContactActions.Contact contact;
+        Runnable view;
 
         Row(String label, String detail, Runnable open) {
             this(null,label,detail,null,open);
@@ -646,7 +668,58 @@ final class CommsBrowser {
         int page, revision;
         HistoryQuery<Row> result;
         CancellationSignal pending;
-        boolean failed;
+        boolean failed,inline;
+        String keepKey;
+        int previousDigit=-1,cycle;
+        long lastTap;
+        private static final String[] LETTERS={" 0","1","ABC2","DEF3","GHI4","JKL5","MNO6","PQRS7","TUV8","WXYZ9"};
+
+        private void searchKeypad() {
+            if (inline) return;
+            inline=true;
+            previousDigit=-1;
+            search="";
+            filterChanged();
+            go(0);
+        }
+
+        private boolean key(int key) {
+            int digit=key-KeyEvent.KEYCODE_0;
+            boolean clear=key==KeyEvent.KEYCODE_SOFT_RIGHT || key==KeyEvent.KEYCODE_BACK || key==KeyEvent.KEYCODE_DEL;
+            if ((digit<0 || digit>9) && !(inline && clear)) {
+                previousDigit=-1;
+                return false;
+            }
+            Row row=selected();
+            if (row!=null && row.contact!=null) keepKey=row.contact.markKey();
+            if (clear) {
+                previousDigit=-1;
+                if (search.isEmpty()) { inline=false; ui.refresh(); return true; }
+                search=search.substring(0,search.length()-1);
+            } else {
+                if (!inline) { inline=true; search=""; }
+                long now=android.os.SystemClock.uptimeMillis();
+                String alphabet=LETTERS[digit];
+                if (digit==previousDigit && !search.isEmpty() && now-lastTap<850) {
+                    cycle=(cycle+1)%alphabet.length();
+                    search=search.substring(0,search.length()-1);
+                } else cycle=0;
+                if (search.length()<48) search+=alphabet.charAt(cycle);
+                lastTap=now;
+                previousDigit=digit;
+            }
+            filterChanged();
+            go(0);
+            return true;
+        }
+
+        private void clearSearch() {
+            inline=false;
+            previousDigit=-1;
+            search="";
+            filterChanged();
+            go(0);
+        }
 
         Page(String title, String permission, String source, String prompt) {
             this.title = title;
@@ -657,6 +730,8 @@ final class CommsBrowser {
 
         abstract void query(CancellationSignal token, HistoryQuery<Row> page);
         void tools() {}
+        void filterChanged() {}
+        String icon(Row row) { return row.icon; }
         Layout layout() { return Layout.NORMAL; }
         String center() { return "Select"; }
         String heading() { return ""; }
@@ -691,24 +766,30 @@ final class CommsBrowser {
         private void options() {
             Row row=selected();
             ui.options(() -> {
-                if (prompt != null) {
+                boolean names = layout() == Layout.NAMES;
+                if (names) option("Search",this::searchKeypad);
+                else if (prompt != null) {
                     option("Search", () -> ui.edit(prompt, search, InputType.TYPE_CLASS_TEXT, input -> {
                         search = input.trim();
+                        filterChanged();
                         go(0);
                     }));
-                    if (!search.isEmpty()) option("Clear search", () -> { search = ""; go(0); });
                 }
-                toolsForRow(row);
+                if (names) toolsForRow(row);
+                if (names && inline && row==null) return;
+                if (prompt != null && !search.isEmpty()) option("Clear search", this::clearSearch);
+                if (!names) toolsForRow(row);
                 tools();
                 if (result != null && result.more) option("Next page", () -> go(page + 1));
                 if (page > 0) option("Previous page", () -> go(page - 1));
                 if (page > 1) option("First page", () -> go(0));
-                option("Refresh", () -> go(page));
+                if (layout()!=Layout.CARD) option("Refresh", () -> go(page));
             });
         }
 
         @Override public void run() {
             if (!granted(permission)) {
+                if (layout()==Layout.NAMES) ui.directory(null,null,-1);
                 if (pending != null) pending.cancel();
                 result = null;
                 ui.item("Allow access", "Read " + source.toLowerCase() + " here", () ->
@@ -720,6 +801,17 @@ final class CommsBrowser {
                 if (pending != null) pending.cancel();
                 result = null;
                 failed = false;
+            }
+            if (layout()==Layout.NAMES) {
+                int select=-1;
+                if (result!=null && keepKey!=null) {
+                    select=0;
+                    for (int i=0;i<result.rows.size();i++) {
+                        if (keepKey.equals(result.rows.get(i).contact.markKey())) { select=i; break; }
+                    }
+                    if (!result.rows.isEmpty()) keepKey=null;
+                }
+                ui.directory(inline?search:null,this::key,select);
             }
             ui.soft("Options", this::options, center());
             if (failed) ui.item("Access unavailable", "Try again", () -> go(page));
@@ -744,10 +836,13 @@ final class CommsBrowser {
                             ui.icon(null,layout()==Layout.CALLS?"No numbers":"(empty)","",null);
                             ui.soft("Options",this::options,"");
                         }
+                    } else if (inline) {
+                        ui.icon(null,"(no matches)","",this::clearSearch);
+                        ui.soft("Options",this::options,"View all");
                     } else if (search.isEmpty()) ui.item("No entries", "Refresh", () -> go(page));
-                    else ui.item("No matches", "Clear search", () -> { search = ""; go(0); });
+                    else ui.item("No matches", "Clear search", () -> { search = ""; filterChanged(); go(0); });
                 }
-                for (Row row : result.rows) ui.icon(row.icon, row.label, row.detail, row.open);
+                for (Row row : result.rows) ui.icon(icon(row), row.label, row.detail, row.open);
                 if (result.more) ui.item("Next page", "Page " + (page + 2), () -> go(page + 1));
                 if (page > 0) ui.item("Previous page", "Page " + page, () -> go(page - 1));
             }
@@ -767,7 +862,7 @@ final class CommsBrowser {
                 ui.refreshMenu(title);
             };
             main.postDelayed(timeout, 8000);
-            HistoryQuery<Row> batch = new HistoryQuery<>(page, search);
+            HistoryQuery<Row> batch = new HistoryQuery<>(page, search,inline);
             worker.execute(() -> {
                 boolean success;
                 try {
