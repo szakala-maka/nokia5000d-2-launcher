@@ -286,14 +286,15 @@ final class Screen extends View {
                         else if (mode.equals("abc")) image(c,"art/mode-lower.png",96,2,26,18);
                         else type.draw(c,mode,MenuType.TIME,110,16,28,WHITE,Paint.Align.CENTER);
                     }
-                    type.draw(c,page.panel.counter(),MenuType.TITLE,239,40,68,ink,Paint.Align.RIGHT);
+                    type.draw(c,page.panel.counter(),page.panel instanceof CalendarForm || page.panel instanceof OrgCalendar?MenuType.DETAIL:MenuType.TITLE,239,40,68,ink,Paint.Align.RIGHT);
                     c.save(); c.translate(0,TOP); c.clipRect(0,0,240,h-TOP-KEYS);
                     page.panel.draw(c,240,h-TOP-KEYS); c.restore();
                 } else if (!choosing) rows(c,page);
             }
             boolean handsetOptions=page!=null && (page.layout==Ui.Layout.CARD || page.layout==Ui.Layout.NAMES ||
                     page.layout==Ui.Layout.CALLS || page.layout==Ui.Layout.MESSAGES ||
-                    page.markable || page.title.equals("Data transfer") || page.panel instanceof MessageView || page.panel instanceof Comms.Composer);
+                    page.markable || page.title.equals("Data transfer") || page.panel instanceof OrgCalendar || page.panel instanceof CalendarDay || page.panel instanceof CalendarDay.Detail ||
+                    page.panel instanceof MessageView || page.panel instanceof Comms.Composer);
             while (!layers.isEmpty()) {
                 overlay=layers.pop();
                 rect(c,0,0,240,h,0x99000000);
@@ -557,8 +558,8 @@ final class Screen extends View {
             if (profiles) { // 0x130f
                 boolean transferIcon=page.markable || page.title.equals("Application types") ||
                         page.title.equals("Phone switch") || page.title.equals("Data transfer") ||
-                        page.title.equals("Paired devices");
-                boolean icon=transferIcon || (page.layout==Ui.Layout.SONGS && row.icon!=null) || ((page.title.equals("Navigation key") || page.title.equals("New note") || page.title.equals("Send") || page.title.equals("Create message") || page.title.equals("Bookmarks") ||
+                        page.title.equals("Paired devices") || page.title.equals("New note");
+                boolean icon=transferIcon || (page.layout==Ui.Layout.SONGS && row.icon!=null) || ((page.title.equals("Navigation key") || page.title.equals("Send") || page.title.equals("Create message") || page.title.equals("Bookmarks") ||
                         page.title.startsWith("Folder: ")) && row.icon!=null);
                 if (icon) image(c,row.icon,2,top+5,24,24);
                 int left=transferIcon?28:icon?29:2;

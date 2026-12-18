@@ -156,6 +156,7 @@ final class Comms {
         });
     }
 
+    void pickCalendar(java.util.function.BiConsumer<String,String> picked) { browser.matchRecipient("",false,picked); }
     void pickNumber(Consumer<String> picked) { browser.names("",picked); }
 
     void names() { browser.names("", null); }

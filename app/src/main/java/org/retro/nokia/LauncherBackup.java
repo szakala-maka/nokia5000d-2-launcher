@@ -126,6 +126,7 @@ final class LauncherBackup {
         SharedPreferences.Editor editor=a.prefs().edit();
         replace(editor,a.prefs().getAll(),store.getAll(),selected);
         editor.apply();
+        if (selected.contains(Group.CALENDAR)) CalendarAlerts.schedule(a);
         if (selected.contains(Group.SETTINGS)) a.menus.enhancements.reset();
         a.home();
         a.note("Backup restored");

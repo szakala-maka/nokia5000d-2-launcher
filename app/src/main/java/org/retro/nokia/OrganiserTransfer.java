@@ -20,10 +20,10 @@ import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
 
-/** Phone switch files contain [["Nokia Organiser",1],[key,text,status,type?],...]. */
+/** Phone switch files contain [["Nokia Organiser",version],[key,text,status,type?,...],...]. */
 final class OrganiserTransfer {
     private static final String NAME="Nokia Organiser", NOTE="org.NOTE", TASK="org.TASK", DAY="org.day.";
-    private static final int VERSION=1, MAX_BYTES=512*1024, MAX_ITEMS=2048;
+    private static final int VERSION=2, MAX_BYTES=512*1024, MAX_ITEMS=2048;
     private final Home a;
 
     OrganiserTransfer(Home a) { this.a=a; }
@@ -88,6 +88,7 @@ final class OrganiserTransfer {
                         SharedPreferences.Editor edit=prefs.edit();
                         merge.after.forEach(edit::putString);
                         edit.apply();
+                        if (calendar) CalendarAlerts.schedule(a);
                         a.note("Imported: "+merge.count);
                     });
                 };
@@ -112,7 +113,7 @@ final class OrganiserTransfer {
     private static final String WS="[ \\t\\r\\n]*+";
     private static final String STRING="\"(?:[^\"\\\\\\x00-\\x1f]++|\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4}))*+\"";
     private static final String FIELD="(?:"+STRING+"|-1|0|[1-9][0-9]{0,3})"+WS;
-    private static final Pattern ROW=Pattern.compile(WS+"\\["+WS+FIELD+"(?:,"+WS+FIELD+"){1,3}\\]"+WS);
+    private static final Pattern ROW=Pattern.compile(WS+"\\["+WS+FIELD+"(?:,"+WS+FIELD+"){1,16}\\]"+WS);
 
     private static JSONArray parse(String json,int limit) throws IOException,JSONException {
         int start=0,end=json.length();
@@ -140,10 +141,10 @@ final class OrganiserTransfer {
         return (Integer)value;
     }
 
-    private static JSONArray entry(String key,JSONArray row,int offset) throws IOException {
+    private static JSONArray entry(String key,JSONArray row,int offset) throws IOException,JSONException {
         boolean event=!NOTE.equals(key) && !TASK.equals(key);
         int size=row.length()-offset;
-        require(size==2 || (event && size==3));
+        require(size==2 || (event && (size==3 || size==CalendarEntry.COLUMNS)));
         Object value=row.opt(offset);
         require(value instanceof String);
         String text=(String)value;
@@ -153,16 +154,23 @@ final class OrganiserTransfer {
         if (event) require(status>=-1 && status<1440);
         else require(status==0 || (TASK.equals(key) && status==1));
         JSONArray result=new JSONArray().put(text).put(status);
-        if (size==3) {
+        if (size>=3) {
             int type=number(row,offset+2);
             require(type>=0 && type<6);
             result.put(type);
+            if (size==CalendarEntry.COLUMNS) {
+                for (int j=3;j<size;j++) result.put(row.get(offset+j));
+                require(result.optString(3).length()<=8192 &&
+                        StandardCharsets.UTF_8.newEncoder().canEncode(result.optString(3)));
+                try { CalendarEntry.decode(LocalDate.parse(key.substring(DAY.length())),result); }
+                catch (RuntimeException bad) { throw new IOException("Invalid calendar entry"); }
+            }
         }
         return result;
     }
 
     static byte[] encode(Map<String,?> prefs,boolean calendar,boolean notes) throws IOException,JSONException {
-        JSONArray file=new JSONArray().put(new JSONArray().put(NAME).put(VERSION));
+        JSONArray file=new JSONArray().put(new JSONArray().put(NAME).put(1));
         int remaining=MAX_BYTES;
         for (String key:prefs.keySet()) {
             if (!(notes && NOTE.equals(key)) && !(calendar && (TASK.equals(key) || day(key)))) continue;
@@ -174,6 +182,8 @@ final class OrganiserTransfer {
             JSONArray rows=parse(saved,MAX_ITEMS+1-file.length());
             for (int i=0;i<rows.length();i++) {
                 JSONArray row=entry(key,rows.getJSONArray(i),0);
+                if (row.length()==CalendarEntry.COLUMNS)
+                    file.put(0,new JSONArray().put(NAME).put(VERSION));
                 JSONArray item=new JSONArray().put(key);
                 for (int j=0;j<row.length();j++) item.put(row.get(j));
                 file.put(item);
@@ -199,6 +209,7 @@ final class OrganiserTransfer {
 
     // Old calendar rows without a type are reminders.
     private static String identity(JSONArray row) {
+        if (row.length()==CalendarEntry.COLUMNS) return "series:"+row;
         return row.optInt(1)+":"+row.optInt(2,0)+":"+row.optString(0);
     }
 
@@ -214,16 +225,20 @@ final class OrganiserTransfer {
         String json=StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes.toByteArray())).toString();
         JSONArray file=parse(json,MAX_ITEMS+1);
         JSONArray header=file.getJSONArray(0);
-        require(header.length()==2 && NAME.equals(header.opt(0)) && number(header,1)==VERSION);
+        int version=number(header,1);
+        require(header.length()==2 && NAME.equals(header.opt(0)) && (version==1 || version==VERSION));
+        boolean series=false;
         Map<String,JSONArray> incoming=new LinkedHashMap<>();
         for (int i=1;i<file.length();i++) {
             JSONArray item=file.getJSONArray(i);
             String key=item.optString(0);
             require(NOTE.equals(key) || TASK.equals(key) || day(key));
             JSONArray row=entry(key,item,1);
+            if (row.length()==CalendarEntry.COLUMNS) series=true;
             if (NOTE.equals(key)?notes:calendar) incoming.computeIfAbsent(key,k->new JSONArray()).put(row);
         }
 
+        require(series==(version==VERSION));
         Merge merge=new Merge();
         int remaining=MAX_BYTES;
         for (Map.Entry<String,JSONArray> group:incoming.entrySet()) {

@@ -53,12 +53,14 @@ final class HandsetText implements Ui.Panel {
     public String title() { return address()?"":title; }
     private boolean timer() { return editing() && title.equals("Countdown timer"); }
     private boolean notes() { return editing() && title.equals("Notes"); }
-    int limit() { return timer()?12:notes()?3000:address()?512:title.equals("To")?64:title.equals("Text")?messageLimit:Integer.MAX_VALUE; }
+    private int fieldLimit;
+    void limit(int value) { fieldLimit=Math.max(value,buffer.length()); }
+    int limit() { return fieldLimit>0?fieldLimit:timer()?12:notes()?3000:address()?512:title.equals("To")?64:title.equals("Text")?messageLimit:Integer.MAX_VALUE; }
     String value() { return buffer.toString(); }
     private boolean smsField() { return title.equals("To") || title.equals("Text"); }
     String baseMode() { return MODES[mode]; }
     String modeName() {
-        if (smsField() && mode==0 && cursor>0) {
+        if ((smsField() || fieldLimit>0) && mode==0 && cursor>0) {
             int k=cursor;
             while (k>0 && buffer.charAt(k-1)==' ') k--;
             if (k>0 && ".!?\n".indexOf(buffer.charAt(k-1))<0) return MODES[1];
@@ -238,7 +240,7 @@ final class HandsetText implements Ui.Panel {
     }
     void symbols() {
         close();
-        if (smsField()) {
+        if (smsField() || fieldLimit>0) {
             a.panel(new SmsSymbols(a,this::add));
             return;
         }

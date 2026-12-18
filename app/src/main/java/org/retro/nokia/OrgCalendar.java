@@ -10,7 +10,7 @@ import java.time.format.*;
 import java.time.temporal.WeekFields;
 import java.util.Locale;
 import java.util.function.*;
-import org.json.JSONArray;
+import java.util.List;
 import static android.view.KeyEvent.*;
 import static android.graphics.Paint.Align.*;
 
@@ -20,19 +20,30 @@ final class OrgCalendar extends OrgPanel {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("ddMMuuuu",Locale.ROOT)
             .withResolverStyle(ResolverStyle.STRICT);
     private static final String[] DAYS={"Mo","Tu","W","Th","Fr","Sa","Su"};
-    private final Consumer<LocalDate> open;
-    private final BiConsumer<LocalDate,Integer> create;
+    private final CalendarActions actions;
+    private final Consumer<LocalDate> pick;
     private final Runnable todo;
-    private LocalDate selected=LocalDate.now();
+    private final boolean shortcut;
+    LocalDate selected=LocalDate.now();
     private int hour=LocalTime.now().getHour(), firstHour=Math.min(hour,18);
-    private boolean week;
+    boolean week;
 
-    OrgCalendar(Ui ui, Consumer<LocalDate> open, BiConsumer<LocalDate,Integer> create,Runnable todo) {
-        super(ui,"Calendar");
-        this.open=open;
-        this.create=create;
+    OrgCalendar(Home home,Runnable todo) {
+        super(home,"Calendar");
         this.todo=todo;
+        pick=null;
+        shortcut=home.page()==null;
         week=ui.prefs().getBoolean("org.week",false);
+        actions=new CalendarActions(home,this,todo);
+    }
+
+    OrgCalendar(Home home,LocalDate date,Consumer<LocalDate> pick) {
+        super(home,"Select day");
+        this.pick=pick;
+        selected=date;
+        actions=null;
+        todo=null;
+        shortcut=false;
     }
 
     static String keyFor(LocalDate day) { return "org.day."+day; }
@@ -43,7 +54,7 @@ final class OrgCalendar extends OrgPanel {
     public String title() { return (week?DAY:MONTH).format(selected); }
     public String counter() { return "wk "+selected.get(WeekFields.of(start(),4).weekOfWeekBasedYear()); }
     public String background() { return "themes/"+ui.prefs().getString("theme","Blue Impressions")+"/calendar.png"; }
-    public String[] keys() { return new String[]{"Options","View","Back"}; }
+    public String[] keys() { return pick==null?new String[]{"Options","View",shortcut?"Exit":"Back"}:new String[]{"","Select","Back"}; }
     private void label(Canvas c,String s,int x,int y,int width,int color) {
         ui.lcd(c,s,MenuType.DETAIL,x,y,width,color,CENTER);
     }
@@ -59,21 +70,24 @@ final class OrgCalendar extends OrgPanel {
             int x=left+col*cell;
             LocalDate day=first.plusDays(col);
             if (week && day.equals(today)) ui.art(c,"art/833.png",x,3,cell,24);
-            label(c,DAYS[day.getDayOfWeek().getValue()-1],x+cell/2,21,cell,0xff000000);
+            String label=DAYS[day.getDayOfWeek().getValue()-1];
+            if (week) label(c,label,x+cell/2,21,cell,0xff000000);
+            else ui.lcd(c,label,MenuType.DETAIL,x+30+(day.getDayOfWeek()==DayOfWeek.SUNDAY?1:0),
+                    21,cell,0xff000000,RIGHT);
         }
-        if (week) week(c,first,preview);
+        List<CalendarEntry> items=CalendarEntry.all(ui.prefs());
+        if (week) week(c,first,preview,items);
         else month(c,first,preview,today);
         ui.art(c,"art/780.png",0,preview,240,h-6-preview);
-        JSONArray entries=Organiser.read(ui.prefs(),keyFor(selected));
-        if (entries.length()==0) label(c,"(no notes)",120,preview+43,230,0xff000000);
-        for (int i=0;i<Math.min(3,entries.length());i++) {
-            JSONArray entry=entries.optJSONArray(i);
-            if (entry==null) continue;
-            int minutes=entry.optInt(1,-1);
-            String prefix=minutes<0?"":OrgTimePicker.clock(minutes)+" ";
-            ui.lcd(c,prefix+entry.optString(0).replace('\n',' '),MenuType.DETAIL,
-                    4,preview+20+22*i,232,0xff000000,LEFT);
+        int i=0;
+        for (CalendarEntry entry:items) {
+            if (!entry.includes(selected)) continue;
+            String prefix=entry.timeLabel();
+            ui.lcd(c,(prefix.isEmpty()?"":prefix+" ")+entry.text.replace('\n',' '),MenuType.DETAIL,
+                    10,preview+19+24*i,226,0xff000000,LEFT);
+            if (++i==3) break;
         }
+        if (i==0) label(c,"(no notes)",120,preview+43,230,0xff000000);
     }
 
     private void month(Canvas c,LocalDate first,int bottom,LocalDate today) {
@@ -88,8 +102,7 @@ final class OrgCalendar extends OrgPanel {
                 else ui.art(c,"art/835.png",x,y,34,end-y);
                 color=WHITE;
             }
-            ui.lcd(c,Integer.toString(day.getDayOfMonth()),MenuType.ROW,x+28,(y+end)/2+8,31,color,RIGHT);
-            if (ui.prefs().contains(keyFor(day))) box(c,x+5,end-4,x+28,end-2,color);
+            ui.lcd(c,Integer.toString(day.getDayOfMonth()),MenuType.CENTRE,x+28,(y+end)/2+8,31,color,RIGHT);
         }
     }
     private void border(Canvas c,int x,int y,int width,int height,int color) {
@@ -97,7 +110,7 @@ final class OrgCalendar extends OrgPanel {
         box(c,x,y,x+1,y+height,color); box(c,x+width-1,y,x+width,y+height,color);
     }
 
-    private void week(Canvas c,LocalDate first,int bottom) {
+    private void week(Canvas c,LocalDate first,int bottom,List<CalendarEntry> items) {
         int span=bottom-30;
         for (int i=0;i<6;i++) {
             int y=28+i*span/6;
@@ -110,14 +123,13 @@ final class OrgCalendar extends OrgPanel {
             int x=50+27*col;
             if (date.getDayOfWeek()==DayOfWeek.SUNDAY) box(c,x,28,x+27,28+span,0xffff0000);
             box(c,x,28,x+1,29+span,WHITE);
-            JSONArray entries=Organiser.read(ui.prefs(),keyFor(date));
-            for (int i=0;i<entries.length();i++) {
-                JSONArray note=entries.optJSONArray(i);
-                if (note==null) continue;
-                int minutes=note.optInt(1,-1);
-                int y=28+(minutes/60-firstHour)*span/6;
-                if (minutes<0) box(c,x+2,29,x+5,28+span,0xffffcf00);
-                else if (y>=28 && y<28+span) box(c,x+2,y+2,x+25,y+span/6-1,0xff26809f);
+            boolean[] occupied=new boolean[6];
+            for (CalendarEntry note:items) {
+                if (!note.includes(date)) continue;
+                int slot=note.minutes<0?0:note.minutes/60-firstHour;
+                if (slot<0 || slot>=6 || occupied[slot]) continue;
+                occupied[slot]=true;
+                ui.art(c,note.icon(),x+2,28+slot*span/6,24,24);
             }
             if (date.equals(selected)) {
                 int y=28+(hour-firstHour)*span/6;
@@ -128,7 +140,7 @@ final class OrgCalendar extends OrgPanel {
         box(c,239,28,240,29+span,WHITE);
     }
 
-    private void select(LocalDate day) {
+    void select(LocalDate day) {
         if (day.getYear()<1 || day.getYear()>9999) { ui.note("Date out of range"); return; }
         selected=day;
         ui.refresh();
@@ -141,7 +153,7 @@ final class OrgCalendar extends OrgPanel {
         ui.refresh();
     }
 
-    private void settings() {
+    void settings() {
         ui.menu("Settings",()->{
             ui.icon(null,"Date & time settings",DAY.format(LocalDate.now())+", "+LocalTime.now().format(
                     DateTimeFormatter.ofPattern("HH:mm")),()->ui.launch(new Intent(Settings.ACTION_DATE_SETTINGS)));
@@ -158,18 +170,19 @@ final class OrgCalendar extends OrgPanel {
             ui.icon(null,"Calendar tone","Android",()->ui.launch(new Intent(Settings.ACTION_SOUND_SETTINGS)));
         });
     }
+    void goTo(Consumer<LocalDate> accept) {
+        ui.edit("Date (DDMMYYYY)",DATE.format(selected),InputType.TYPE_CLASS_NUMBER,s->{
+            try {accept.accept(LocalDate.parse(s.trim(),DATE));}
+            catch(DateTimeParseException bad) { ui.note("Invalid date"); }
+        });
+    }
     private void options() {
         ui.options(()->{
-            ui.item("Make a note",()->{ui.back();create.accept(selected,week?hour:-1);});
+            ui.item("Make a note",()->{actions.create(week?hour:-1);});
             ui.item(week?"Month view":"Week view",()->{week=!week;ui.back();});
-            ui.item("Go to date",()->{
-                ui.back();
-                ui.edit("Date (DDMMYYYY)",DATE.format(selected),InputType.TYPE_CLASS_NUMBER,s->{
-                    try {select(LocalDate.parse(s.trim(),DATE));}
-                    catch(DateTimeParseException bad) { ui.note("Invalid date"); }
-                });
-            });
+            ui.item("Go to date",()->{ui.back();goTo(this::select);});
             ui.item("Go to today",()->{ui.back();select(LocalDate.now());});
+            actions.deleteOption();
             ui.item("Settings",()->{ui.back();settings();});
             ui.item("Go to to-do list",()->{ui.back();todo.run();});
         });
@@ -177,7 +190,10 @@ final class OrgCalendar extends OrgPanel {
 
     public boolean key(int k) {
         if (exit(k)) ui.back();
-        else if (accept(k)) open.accept(selected);
+        else if (accept(k)) {
+            if (pick==null) actions.open();
+            else { ui.back(); pick.accept(selected); }
+        }
         else switch (k) {
             case KEYCODE_DPAD_LEFT -> select(selected.minusDays(1));
             case KEYCODE_DPAD_RIGHT -> select(selected.plusDays(1));
@@ -186,7 +202,7 @@ final class OrgCalendar extends OrgPanel {
             case KEYCODE_STAR,KEYCODE_PAGE_UP -> select(week?selected.minusWeeks(1):selected.minusMonths(1));
             case KEYCODE_POUND,KEYCODE_PAGE_DOWN -> select(week?selected.plusWeeks(1):selected.plusMonths(1));
             case KEYCODE_0,KEYCODE_NUMPAD_0 -> select(LocalDate.now());
-            case KEYCODE_SOFT_LEFT -> options();
+            case KEYCODE_SOFT_LEFT -> { if (pick==null) options(); }
             default -> {return false;}
         }
         return true;

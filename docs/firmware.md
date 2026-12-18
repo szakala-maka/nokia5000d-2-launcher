@@ -140,6 +140,19 @@ $env:PYTHONPATH="build/arm-tools;tools/rm362"
 
 All take the same route from standby with Return, Left, Return. Phone switch starts a search after Done. The model has no Bluetooth controller. Use `connect_lcd.py --pairing --output build/connect19/pairing` for the separate pairing prompt. The offline SIM and simulated headset affect which options are available. See the [paired screens](settings.md#system-settings).
 
+## Calendar replays
+
+These scripts start separate offline 03.50 EJ sessions at 09:00 on Saturday 1 March 2008. They enter fictional notes with the keypad. The host clock stays unchanged.
+
+```powershell
+$env:PYTHONPATH="build/arm-tools;tools/rm362"
+.venv/Scripts/python.exe -B tools/rm362/calendar_fields_lcd.py
+.venv/Scripts/python.exe -B tools/rm362/calendar_entries_lcd.py
+.venv/Scripts/python.exe -B tools/rm362/calendar_repeat_lcd.py
+```
+
+The first writes all six forms and the keys between screens to `build/fields21`. The second saves a reminder and a meeting, opens details and exercises editing, copying, moving and deletion in `build/entries21`. The third checks repeat choices, weekday marks and the end date in `build/repeat21/replay`. See [the Android comparisons](organiser.md#calendar).
+
 ## References
 
 - [Nokia service manual](https://www.manualslib.com/manual/3273054/Nokia-Rm-362.html?page=150) and [model-specific schematics](https://archive.org/download/Nokia_Service_Documents/5000+5000d-2+RM-362+RM-363.zip/) for the chipset and display.

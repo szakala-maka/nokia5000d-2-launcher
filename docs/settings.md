@@ -74,7 +74,9 @@ Each comparison below shows the original 03.50 EJ LCD on the left and Android 0.
 
 From the default menu press **4, 7**. In **Phone switch**, choose Synchronise, Copy to this or Copy from this. Centre toggles each check mark. Options lets you change all five or undo changes. With nothing marked, the right softkey becomes Back.
 
-**To move organiser data**, mark Calendar or Notes, then choose Done. Calendar includes tasks. Use **Save organiser file** on the first phone and **Merge organiser file** on the other. Synchronise offers both actions. Review the number of additions before confirming. Repeated entries with the same text, status, date and type are skipped. Existing items stay in place.
+**To move organiser data**, mark Calendar or Notes, then choose Done. Calendar includes tasks. Use **Save organiser file** on the first phone and **Merge organiser file** on the other. Synchronise offers both actions. Review the number of additions before confirming. Exact duplicates are skipped. Calendar entries can differ by location, timing or repeat settings even if the title matches. Existing items stay in place.
+
+Version 0.21.0 opens older organiser files. Files containing the new [Calendar](organiser.md#calendar) fields use format 2 and require 0.21.0 or later on the receiving phone. Other exports still use format 1. Merging Calendar entries also schedules their future reminders. Check Android notification settings on the receiving phone.
 
 **The file contains readable text.** Save it somewhere private. A transfer file can contain up to 2,048 entries and 512 KiB. The Android file picker controls where it goes. The firmware would start a Bluetooth device search at this point. Nokia Bluetooth sync, PC Suite, remote SyncML and MMS transfer are unavailable. Contacts and system backup use Android settings. The PC sync screen accepts no credentials.
 

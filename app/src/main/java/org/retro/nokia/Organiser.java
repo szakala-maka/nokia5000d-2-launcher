@@ -3,7 +3,6 @@ package org.retro.nokia;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.text.InputType;
-import java.time.LocalDate;
 import java.util.Calendar;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -26,8 +25,8 @@ final class Organiser {
         ui.menu("Organiser", () -> {
             ui.item("Alarm clock", nextAlarm(), this::alarm);
             ui.item("Calendar", this::calendar);
-            ui.item("To-do list", () -> new Entries(Kind.TASK, null).open());
-            ui.item("Notes", () -> new Entries(Kind.NOTE, null).open());
+            ui.item("To-do list", () -> new Entries(Kind.TASK).open());
+            ui.item("Notes", () -> new Entries(Kind.NOTE).open());
             ui.item("Calculator", this::calculator);
             ui.icon("art/294.png","Countd. timer", timers.status(), timers::countdown);
             ui.item("Stopwatch", watch::open);
@@ -44,14 +43,10 @@ final class Organiser {
     }
 
     void stopwatch() { watch.open(); }
-    void tasks() { new Entries(Kind.TASK,null).open(); }
-    void newTask() { new Entries(Kind.TASK,null).edit(null); }
-    void notes() { new Entries(Kind.NOTE,null).open(); }
-    void calendar() {
-        ui.panel(new OrgCalendar(ui, date -> new Entries(Kind.EVENT, date).open(),
-                (date,hour) -> new Entries(Kind.EVENT,date).makeNote(hour),
-                () -> new Entries(Kind.TASK,null).open()));
-    }
+    void tasks() { new Entries(Kind.TASK).open(); }
+    void newTask() { new Entries(Kind.TASK).edit(null); }
+    void notes() { new Entries(Kind.NOTE).open(); }
+    void calendar() { ui.panel(new OrgCalendar((Home)ui,this::tasks)); }
 
     void calculator() { ui.panel(new OrgCalculator(ui)); }
 
@@ -60,32 +55,28 @@ final class Organiser {
     void alarm() { ui.panel(new OrgAlarm(ui)); }
     void countdown() { timers.countdown(); }
 
-    private static final String[] TYPES={"Reminder","Meeting","Call","Birthday","Anniversary","Memo"};
-    private static final String[] ICONS={"reminder","18","665","75","anniversary","664"};
-
     private enum Kind {
-        NOTE("Notes", "note"), TASK("To-do list", "task"), EVENT("Calendar", "event");
+        NOTE("Notes", "note"), TASK("To-do list", "task");
         final String title, noun;
         Kind(String title, String noun) { this.title = title; this.noun = noun; }
     }
 
-    // One array per list or calendar day. Each row is [text, status, optional event type],
-    // where status is minutes since midnight (-1 for all day) or a completion flag.
+    // Notes and tasks store text and a completion flag.
     private final class Entries {
         final Kind kind;
         final String key, title;
         final JSONArray rows;
 
-        Entries(Kind kind, LocalDate day) {
+        Entries(Kind kind) {
             this.kind = kind;
-            key = day == null ? "org." + kind.name() : OrgCalendar.keyFor(day);
-            title = day == null ? kind.title : OrgCalendar.DAY.format(day);
+            key = "org." + kind.name();
+            title = kind.title;
             rows = read(prefs, key);
         }
 
         void open() {
             Runnable build=()->{
-                Runnable add=()->{ if (kind==Kind.EVENT) makeNote(-1); else edit(null); };
+                Runnable add=()->edit(null);
                 if (rows.length()==0) {
                     ui.icon(null,"(no notes)","",add);
                     if (kind==Kind.NOTE) ui.soft("",null,"Add");
@@ -99,31 +90,13 @@ final class Organiser {
                     if (row==null) continue;
                     String summary=row.optString(0).replace('\n',' ');
                     if (kind==Kind.NOTE) ui.icon("",summary,"",()->ui.info(title,row.optString(0)));
-                    else ui.icon(kind==Kind.EVENT?icon(row.optInt(2,0)):null,summary,status(row),()->details(row));
+                    else ui.icon(null,summary,status(row),()->details(row));
                 }
                 if (kind==Kind.NOTE) ui.soft("Options",()->noteOptions(rows.optJSONArray(ui.selection())),"View");
                 else ui.soft("Add",add,"Select");
             };
             if (kind==Kind.NOTE) ui.compact(title,build);
             else ui.menu(title,build);
-        }
-
-        String icon(int type) { return "art/"+ICONS[type]+".png"; }
-
-        void makeNote(int hour) {
-            ui.compact("New note",()->{
-                for (int i=0;i<TYPES.length;i++) {
-                    int type=i;
-                    ui.icon(icon(i),TYPES[i],"",()->{
-                        ui.back();
-                        ui.edit(TYPES[type],"",TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE,value->{
-                            if (value.trim().isEmpty()) { ui.note("Enter text"); return; }
-                            rows.put(new JSONArray().put(value.trim()).put(hour<0?-1:hour*60).put(type));
-                            save();
-                        });
-                    });
-                }
-            });
         }
 
         void noteOptions(JSONArray row) {
@@ -159,8 +132,7 @@ final class Organiser {
 
         String status(JSONArray row) {
             int value = row.optInt(1, -1);
-            if (kind == Kind.TASK) return value == 1 ? "Done" : "To do";
-            return value < 0 ? "All day" : OrgTimePicker.clock(value);
+            return value == 1 ? "Done" : "To do";
         }
 
         void save() {
@@ -177,7 +149,7 @@ final class Organiser {
                     TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE, value -> {
                         String s = value.trim();
                         if (s.isEmpty()) { ui.note("Enter text"); return; }
-                        if (old == null) rows.put(new JSONArray().put(s).put(kind == Kind.EVENT ? -1 : 0));
+                        if (old == null) rows.put(new JSONArray().put(s).put(0));
                         else replace(old, s, old.optInt(1));
                         save();
                     });
@@ -202,16 +174,6 @@ final class Organiser {
                         replace(row, text, value == 1 ? 0 : 1);
                         save();
                         ui.back();
-                    });
-                } else if (kind == Kind.EVENT) {
-                    ui.item("Time", status(row), () -> ui.panel(new OrgTimePicker(ui, "Event time",
-                            value < 0 ? 540 : value, false, time -> {
-                                replace(row, text, time);
-                                save();
-                            })));
-                    if (value >= 0) ui.item("Make all day", () -> {
-                        replace(row, text, -1);
-                        save();
                     });
                 }
                 ui.item("Edit", () -> edit(row));

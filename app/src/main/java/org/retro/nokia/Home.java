@@ -112,13 +112,18 @@ public final class Home extends Activity implements Ui {
             } else v.setPadding(0,0,0,0);
             return i;
         });
-        if (state==null) HandsetRoles.open(this,getIntent());
+        CalendarAlerts.schedule(this);
+        if (state==null) openIntent(getIntent());
+    }
+    private void openIntent(Intent intent) {
+        if ("org.retro.nokia.OPEN_CALENDAR".equals(intent.getAction())) menus.org.calendar();
+        else HandsetRoles.open(this,intent);
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (intent.hasCategory(Intent.CATEGORY_HOME)) home();
-        else HandsetRoles.open(this,intent);
+        else openIntent(intent);
     }
     @Override protected void onResume() { super.onResume(); foreground=true; menus.comms.monitor(true); screen.resume(); refresh(); idle(); }
     @Override public void onWindowFocusChanged(boolean focused) {

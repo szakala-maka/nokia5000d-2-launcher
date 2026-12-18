@@ -49,7 +49,9 @@ The Applications screen has Games and Collection folders. The size labels reprod
 
 Under **Settings > Sync and backup**, choose Phone switch to transfer Calendar, tasks and Notes with a file. Choose Options > Launcher backup to save a private copy of selected launcher data. **Uninstalling removes that copy.** See the [transfer instructions and system settings comparisons](docs/settings.md#system-settings) for Bluetooth, packet data, accessory profiles, security and restore options.
 
-**Organiser** includes month and week calendars, local notes and tasks, split and lap timing, a countdown and three calculator modes. **Applications → Collection → Converter** has the 58 original conversions and supports custom pairs. Currency rates are historical and can be edited. See the [firmware comparisons and keypad guide](docs/organiser.md).
+Press **Right** from standby to open [Calendar](docs/organiser.md#calendar). Choose **Options → Make a note** for Reminder, Meeting, Call, Birthday, Anniversary or Memo. The launcher stores notes and repeat schedules locally. Calendar alerts use Android notifications and can arrive late.
+
+**Organiser** also includes Notes, tasks, split and lap timing, a countdown and three calculator modes. **Applications → Collection → Converter** has the 58 original conversions and supports custom pairs. Currency rates are historical and can be edited. See the [firmware comparisons and keypad guide](docs/organiser.md).
 
 **Applications → Games** opens Backgammon II, City Bloxx and Snake III. The [compatibility layer](docs/jme.md) runs only these three bundled games using their translated original code and artwork. The 240 x 320 game display is scaled proportionally and centred with no controls over the artwork. Bluetooth multiplayer, SMS and network services are unavailable.
 
