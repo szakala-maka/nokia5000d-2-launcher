@@ -17,7 +17,8 @@ public final class Home extends Activity implements Ui {
         final String icon, label, detail;
         final Runnable action;
         Boolean checked;
-        String center;
+        String center, number;
+        boolean dimmed;
         Row(String i, String l, String d, Runnable a) { icon=i; label=l; detail=d; action=a; }
     }
 
@@ -271,6 +272,13 @@ public final class Home extends Activity implements Ui {
         try { startActivityForResult(intent,3); }
         catch (RuntimeException e) { picked=null; note("File picker unavailable"); }
     }
+    void readDocument(Consumer<Uri> callback) {
+        picked=callback;
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                .addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { startActivityForResult(intent,4); }
+        catch (RuntimeException e) { picked=null; note("File picker unavailable"); }
+    }
     public void pick(String mime,Consumer<Uri> callback) {
         picked=callback;
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE)
@@ -285,7 +293,7 @@ public final class Home extends Activity implements Ui {
             return;
         }
         Consumer<Uri> callback=picked; picked=null;
-        if (code==3 && result==RESULT_OK && data!=null && callback!=null && data.getData()!=null
+        if ((code==3 || code==4) && result==RESULT_OK && data!=null && callback!=null && data.getData()!=null
                 && "content".equals(data.getData().getScheme())) callback.accept(data.getData());
         if (code==2 && result==RESULT_OK && data!=null && data.getData()!=null && callback!=null) {
             Uri uri=data.getData();

@@ -58,8 +58,10 @@ final class CallSettings {
     }
 
     // A missing default SIM doesn't rule out a card in the second slot.
+    void simNotice() { a.panel(new SimNotice()); }
+
     @SuppressWarnings("deprecation")
-    private boolean noSim() {
+    boolean noSim() {
         TelephonyManager tm=a.getSystemService(TelephonyManager.class);
         if (tm==null) return true;
         try {

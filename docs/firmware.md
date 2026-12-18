@@ -126,6 +126,20 @@ Invoke-WebRequest https://codeload.github.com/unicorn-engine/unicorn/tar.gz/refs
 python tools/rm362/package.py build/RM362-Windows-0.6.0 unicorn-2.1.4.tar.gz
 ```
 
+## System settings replays
+
+Use a fresh guest for each of the following scripts. They use keypad input with the extracted 03.50 EJ MCU under `build/0350` and the local Python workbench environment. They never write the firmware files.
+
+```powershell
+$env:PYTHONPATH="build/arm-tools;tools/rm362"
+.venv/Scripts/python.exe tools/rm362/sync_lcd.py
+.venv/Scripts/python.exe tools/rm362/connect_lcd.py
+.venv/Scripts/python.exe tools/rm362/enhance_lcd.py
+.venv/Scripts/python.exe tools/rm362/security_lcd.py
+```
+
+All take the same route from standby with Return, Left, Return. Phone switch starts a search after Done. The model has no Bluetooth controller. Use `connect_lcd.py --pairing --output build/connect19/pairing` for the separate pairing prompt. The offline SIM and simulated headset affect which options are available. See the [paired screens](settings.md#system-settings-in-0190).
+
 ## References
 
 - [Nokia service manual](https://www.manualslib.com/manual/3273054/Nokia-Rm-362.html?page=150) and [model-specific schematics](https://archive.org/download/Nokia_Service_Documents/5000+5000d-2+RM-362+RM-363.zip/) for the chipset and display.

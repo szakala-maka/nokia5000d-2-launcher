@@ -58,6 +58,7 @@ final class Screen extends View {
                     d.getType()==AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
                     d.getType()==AudioDeviceInfo.TYPE_USB_HEADSET) { headset=true; break; }
         }
+        a.menus.enhancements.headset(headset);
         invalidate();
     }
     void opening(Page parent,String title) {
@@ -99,9 +100,11 @@ final class Screen extends View {
         AudioManager audio=a.getSystemService(AudioManager.class);
         if (audio!=null) audio.registerAudioDeviceCallback(accessories,null);
         checkHeadset();
+        a.menus.enhancements.resume();
         running=true; removeCallbacks(tick); tick.run(); armSaver();
     }
     void pause() {
+        a.menus.enhancements.pause();
         AudioManager audio=a.getSystemService(AudioManager.class);
         if (audio!=null) audio.unregisterAudioDeviceCallback(accessories);
         running=false; removeCallbacks(tick); removeCallbacks(idleSaver); wake();
@@ -270,7 +273,8 @@ final class Screen extends View {
                 if (page.main && columns(page)==3 && !labels() && !page.title.equals("Organise"))
                     title=page.rows.get(page.selected).label;
                 type.draw(c,title,MenuType.TITLE,2,40,204,ink,Paint.Align.LEFT);
-                if (!choosing && !page.rows.isEmpty() && page.layout!=Ui.Layout.NAMES && page.layout!=Ui.Layout.CARD && !page.title.equals("Notes") && !page.rows.get(0).label.equals("(no notes)")) type.draw(c,page.number!=null?page.number:Integer.toString(page.selected+1),
+                if (!choosing && !page.rows.isEmpty() && page.layout!=Ui.Layout.NAMES && page.layout!=Ui.Layout.CARD && !page.title.equals("Notes") && !emptyNotice(page.rows.get(0))) type.draw(c,page.number!=null?page.number:
+                        page.rows.get(page.selected).number!=null?page.rows.get(page.selected).number:Integer.toString(page.selected+1),
                         MenuType.TITLE,238,40,32,ink,Paint.Align.RIGHT);
                 if (page.panel!=null) {
                     if (!page.panel.inputMode().isEmpty()) {
@@ -289,7 +293,7 @@ final class Screen extends View {
             }
             boolean handsetOptions=page!=null && (page.layout==Ui.Layout.CARD || page.layout==Ui.Layout.NAMES ||
                     page.layout==Ui.Layout.CALLS || page.layout==Ui.Layout.MESSAGES ||
-                    page.panel instanceof MessageView || page.panel instanceof Comms.Composer);
+                    page.markable || page.title.equals("Data transfer") || page.panel instanceof MessageView || page.panel instanceof Comms.Composer);
             while (!layers.isEmpty()) {
                 overlay=layers.pop();
                 rect(c,0,0,240,h,0x99000000);
@@ -312,7 +316,7 @@ final class Screen extends View {
                     int top=y+pad+j*rh;
                     if (i==overlay.selected) image(c,dir+"bar.png",3,top,220,rh);
                     type.draw(c,overlay.rows.get(i).label,MenuType.ROW,5,top+(contacts?23:24),218,
-                            i==overlay.selected && ink!=BLACK?WHITE:ink,Paint.Align.LEFT);
+                            overlay.rows.get(i).dimmed?0xff636563:i==overlay.selected && ink!=BLACK?WHITE:ink,Paint.Align.LEFT);
                 }
                 page=overlay;
             }
@@ -500,7 +504,8 @@ final class Screen extends View {
             int top=start+(i/cols-page.first)*rh;
             int color=selected && !view && (ink!=BLACK || cols==3)?WHITE:ink;
             if (!selected && cols==1 && dir.endsWith("/White impressions/")) color=0xfff1f0f0;
-            if (row.action==null) color=ink==BLACK?0x6f000000:0xff666666;
+            if (row.dimmed) color=selected?0xff00194d:0xff636563;
+            else if (row.action==null) color=ink==BLACK?0x6f000000:0xff666666;
             if (selected && page.moving) color=BLACK;
             if (cols==3) {
                 // 0x1281 / 0x13cf. Three 74-pixel cells leave two one-pixel gutters.
@@ -522,11 +527,12 @@ final class Screen extends View {
                 type.draw(c,row.label,MenuType.ROW,names?120:112,top+23,names?240:224,ink,Paint.Align.CENTER);
                 continue;
             }
-            if (row.label.equals("(no notes)") && row.icon==null && n==1) {
+            if (emptyNotice(row) && n==1) {
                 type.draw(c,row.label,MenuType.ROW,112,top+23,220,ink,Paint.Align.CENTER);
                 continue;
             }
             if (selected && page.moving) rect(c,0,top,LIST_WIDTH,top+rh,0x80ffffff);
+            else if (selected && row.dimmed) rect(c,0,top,LIST_WIDTH,top+rh,0x88636563);
             else if (selected && !view) image(c,dir+"bar.png",0,top,fullNames?240:LIST_WIDTH,rh);
             if (names || card || messages || calls) {
                 int left=row.icon==null?(names?3:2):card || view?31:28;
@@ -549,10 +555,13 @@ final class Screen extends View {
                 continue;
             }
             if (profiles) { // 0x130f
-                boolean icon=(page.layout==Ui.Layout.SONGS && row.icon!=null) || page.markable || ((page.title.equals("Navigation key") || page.title.equals("New note") || page.title.equals("Send") || page.title.equals("Create message") || page.title.equals("Bookmarks") ||
+                boolean transferIcon=page.markable || page.title.equals("Application types") ||
+                        page.title.equals("Phone switch") || page.title.equals("Data transfer");
+                boolean icon=transferIcon || (page.layout==Ui.Layout.SONGS && row.icon!=null) || ((page.title.equals("Navigation key") || page.title.equals("New note") || page.title.equals("Send") || page.title.equals("Create message") || page.title.equals("Bookmarks") ||
                         page.title.startsWith("Folder: ")) && row.icon!=null);
                 if (icon) image(c,row.icon,2,top+5,24,24);
-                type.draw(c,row.label,MenuType.ROW,icon?29:2,top+23,icon?193:220,color,Paint.Align.LEFT);
+                int left=transferIcon?28:icon?29:page.title.equals("Access points")?3:2;
+                type.draw(c,row.label,MenuType.ROW,left,top+23,222-left,color,Paint.Align.LEFT);
             } else if (folders) { // 0x17e3
                 boolean suite=row.icon!=null && row.icon.startsWith("icons/");
                 if (suite) image(c,row.icon,6,top+4,48,48);
@@ -584,6 +593,10 @@ final class Screen extends View {
             int steps=cols==3?Math.max(4,total):total;
             scroll(c,start,span,line,steps);
         }
+    }
+
+    private static boolean emptyNotice(Row row) {
+        return row.icon==null && (row.label.equals("(no notes)") || row.label.equals("(no certificates)"));
     }
 
     private void scroll(Canvas c,int start,int span,int line,int steps) {

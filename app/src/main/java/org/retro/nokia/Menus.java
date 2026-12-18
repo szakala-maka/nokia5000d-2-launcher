@@ -14,6 +14,7 @@ final class Menus {
     final Profiles profiles;
     final StandbyKeys standby;
     final PhoneSettings phone;
+    final Enhancements enhancements;
     private final Home a;
     private final LinkedHashMap<String,Runnable> shortcuts=new LinkedHashMap<>();
     private final LinkedHashMap<String,Runnable> actions=new LinkedHashMap<>();
@@ -25,6 +26,7 @@ final class Menus {
 
     Menus(Home home) {
         a=home;
+        enhancements=new Enhancements(a);
         comms=new Comms(a); media=new Media(a,()->a.page().selected,this::themes); org=new Organiser(a);
         editor=new MenuEditor(a);
         profiles=new Profiles(a,media,editor);
@@ -41,7 +43,7 @@ final class Menus {
         shortcuts.put("Message inbox",comms::inbox);
         shortcuts.put("Camera",media::camera);
         shortcuts.put("Radio",media::radio);
-        shortcuts.put("Bluetooth menu",()->system(Settings.ACTION_BLUETOOTH_SETTINGS));
+        shortcuts.put("Bluetooth menu",()->new ConnectivitySettings(a).bluetooth());
         shortcuts.put("Gallery",media::gallery);
         shortcuts.put("Create message",comms::compose);
         shortcuts.put("Create e-mail",()->a.launch(new Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:"))));
@@ -69,14 +71,14 @@ final class Menus {
         Map<String,Runnable> map=new LinkedHashMap<>(shortcuts);
         WebMenu web=new WebMenu(a,this::browse);
         map.put("Auto-keyguard",phone::automatic);
-        map.put("Backup",()->system("android.settings.BACKUP_SETTINGS"));
+        map.put("Backup",()->new SyncBackup(a).open());
         map.put("Bookmarks",web::bookmarks);
-        map.put("BT temp. visible",()->a.launch(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)));
+        map.put("BT temp. visible",()->new ConnectivitySettings(a).visible());
         map.put("Call divert",()->new CallSettings(a).network());
         map.put("Call log",comms::log);
         map.put("Change outgoing",()->system(android.telecom.TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS));
         map.put("Countd. timer",org::countdown);
-        map.put("Data transfer",()->system(Settings.ACTION_SYNC_SETTINGS));
+        map.put("Data transfer",()->new SyncBackup(a).transfer());
         map.put("Go to",this::goTo);
         map.put("Home",web::homepage);
         map.put("IM",comms::instantMessages);
@@ -86,9 +88,9 @@ final class Menus {
         map.put("Msg. recipients",comms::recipients);
         map.put("Names",comms::names);
         map.put("New audio msg.",media::recorder);
-        map.put("Phone switch",()->system(Settings.ACTION_SYNC_SETTINGS));
+        map.put("Phone switch",()->new SyncBackup(a).phoneSwitch());
         map.put("Screen saver",new DisplaySettings(a)::saver);
-        map.put("Security level",()->system(Settings.ACTION_SECURITY_SETTINGS));
+        map.put("Security level",()->new SecuritySettings(a).level());
         map.put("Set the time",()->system(Settings.ACTION_DATE_SETTINGS));
         map.put("Station list",media::stations);
         map.put("Stopwatch",org::stopwatch);
@@ -262,26 +264,22 @@ final class Menus {
             a.item("Display",this::display);
             a.item("Date and time",()->new DisplaySettings(a).dateTime());
             a.item("My shortcuts",standby::open);
-            a.icon(path(616),"Sync and backup","",()->a.menu("Sync and backup",()->{
-                a.item("Synchronise all",()->system(Settings.ACTION_SYNC_SETTINGS));
-                a.item("Backup",()->system("android.settings.BACKUP_SETTINGS"));
-            }));
-            a.item("Connectivity",this::connectivity);
+            a.icon(path(616),"Sync and backup","",()->new SyncBackup(a).open());
+            a.item("Connectivity",()->new ConnectivitySettings(a).open());
             a.item("Call",()->new CallSettings(a).open());
             a.item("Phone",this::phone);
-            a.icon(path(301),"Enhancements","",()->system(Settings.ACTION_SOUND_SETTINGS));
-            a.icon(path(323),"Configuration","",()->system(Settings.ACTION_WIRELESS_SETTINGS));
-            a.item("Security",()->system(Settings.ACTION_SECURITY_SETTINGS));
-            a.icon(path(302),"Rest. factory sett.","",()->a.confirm("Reset launcher settings?",this::resetSettings));
+            a.icon(path(301),"Enhancements","",enhancements::open);
+            a.icon(path(323),"Configuration","",()->new SecuritySettings(a).configuration());
+            a.item("Security",()->new SecuritySettings(a).security());
+            a.icon(path(302),"Rest. factory sett.","",()->new SecuritySettings(a).restore(
+                    ()->a.confirm("Reset launcher settings?",this::resetSettings)));
         });
     }
     private void resetSettings() {
         SharedPreferences.Editor change=a.prefs().edit();
-        for (String key:new String[]{"mainOrder","goOrder","goSelected","theme","profile","view","netMonitor",
-                "active","date","clock","operator","wall","url"}) change.remove(key);
-        for (String key:a.prefs().getAll().keySet()) if (key.startsWith("profiles.") || key.startsWith("display.") ||
-                key.startsWith("phone.") || key.startsWith("standby.") || key.startsWith("call.")) change.remove(key);
+        for (String key:a.prefs().getAll().keySet()) if (LauncherBackup.setting(key)) change.remove(key);
         change.apply();
+        enhancements.reset();
         a.home(); a.note("Settings restored");
     }
     private void network() {
@@ -306,14 +304,6 @@ final class Menus {
         });
     }
     private void profiles() { profiles.open(); }
-    private void connectivity() {
-        a.menu("Connectivity",()->{
-            a.item("Bluetooth",()->system(Settings.ACTION_BLUETOOTH_SETTINGS));
-            a.item("Packet data",()->system(Settings.ACTION_DATA_ROAMING_SETTINGS));
-            a.item("Wi-Fi",()->system(Settings.ACTION_WIFI_SETTINGS));
-            a.item("Data transfer",()->system(Settings.ACTION_SYNC_SETTINGS));
-        });
-    }
     private void display() {
         new DisplaySettings(a).open(this::wallpapers,()->a.compact("Options",()->{
             a.item("Active standby",()->choose("Active standby","active","Off","On"));

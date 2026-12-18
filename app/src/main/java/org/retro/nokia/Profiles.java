@@ -16,7 +16,7 @@ import static android.view.KeyEvent.*;
 
 /** Profile slots keep stable identities when the user edits a display name. */
 final class Profiles {
-    private static final String[] NAMES={"General","Silent","Meeting","Outdoor","My style 1","My style 2"};
+    static final String[] NAMES={"General","Silent","Meeting","Outdoor","My style 1","My style 2"};
     private static final String[] LABELS={"Incoming call alert","Ringing tone","Ringing volume",
             "Vibrating alert","Message alert tone","E-mail alert tone","IM alert tone",
             "Keypad tones","End of list tone","Other tones","Application tones","Alert for","Profile name"};
@@ -91,9 +91,10 @@ final class Profiles {
         SharedPreferences p=a.prefs();
         if (p.getLong(UNTIL,Long.MAX_VALUE)<=System.currentTimeMillis())
             p.edit().putString("profile",p.getString(PREVIOUS,NAMES[0])).remove(UNTIL).remove(PREVIOUS).apply();
-        return Math.max(0,Arrays.asList(NAMES).indexOf(a.get("profile",NAMES[0])));
+        return a.menus.enhancements.profile(Math.max(0,Arrays.asList(NAMES).indexOf(a.get("profile",NAMES[0]))));
     }
 
+    String name(int slot) { return value(slot,12); }
     private String value(int slot,int row) { return a.get(key(slot,row),initial(slot,row)); }
     String standby() {
         int i=current();
@@ -163,6 +164,7 @@ final class Profiles {
         if (until==0) change.remove(UNTIL).remove(PREVIOUS);
         else change.putLong(UNTIL,until).putString(PREVIOUS,a.get(PREVIOUS,a.get("profile",NAMES[0])));
         change.putString("profile",NAMES[slot]).apply();
+        a.menus.enhancements.manual();
         a.home();
         a.note(value(slot,12)+" activated");
     }

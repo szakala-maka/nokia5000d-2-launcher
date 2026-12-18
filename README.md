@@ -47,6 +47,8 @@ The Applications screen has Games and Collection folders. The size labels reprod
 
 **Settings → Profiles** supports Activate, Personalise and Timed. Profiles control launcher key sounds and the bundled games' sound setting at launch. In Settings > Tones, move down seven times to Keypad tones. Choose 0 to 3 with Left and Right, then press Save. The synthesized beeps use Android media volume and respect silent and vibrate modes. **Silent leaves Android calls and notifications unchanged.** Use Tones → Options → Android sound settings to change system sounds. Display includes the original 49-colour standby selector. Display → Options contains Active standby, Operator name, Main menu view and Brightness. See the [settings comparisons](docs/settings.md).
 
+Under **Settings > Sync and backup**, choose Phone switch to transfer Calendar, tasks and Notes with a file. Choose Options > Launcher backup to save a private copy of selected launcher data. **Uninstalling removes that copy.** See the [transfer instructions and system settings comparisons](docs/settings.md#system-settings-in-0190) for Bluetooth, packet data, accessory profiles, security and restore options.
+
 **Organiser** includes month and week calendars, local notes and tasks, split and lap timing, a countdown and three calculator modes. **Applications → Collection → Converter** has the 58 original conversions and supports custom pairs. Currency rates are historical and can be edited. See the [firmware comparisons and keypad guide](docs/organiser.md).
 
 **Applications → Games** opens Backgammon II, City Bloxx and Snake III. The [compatibility layer](docs/jme.md) runs only these three bundled games using their translated original code and artwork. The 240 x 320 game display is scaled proportionally and centred with no controls over the artwork. Bluetooth multiplayer, SMS and network services are unavailable.
@@ -65,7 +67,7 @@ The [call screens](docs/communications.md#call-screens-in-0150) follow captures 
 
 **Media > Camera** and **Media > Video** open a native keypad viewfinder. Press Centre to capture, Left or Right to switch mode and Up or Down to zoom where supported. For video, Centre pauses or resumes and Back stops recording. Gallery > Images and Video clips include your private captures. Use **Options > Save a copy** before uninstalling. See the [camera and playback screens](docs/camera.md).
 
-Gallery includes the bundled wallpapers, clip art, frames and sounds. Use Gallery > Options > Browse files to choose personal files. Settings > Rest. factory sett. asks before resetting launcher appearance and shortcut preferences. It preserves personal content. Drafts, notes, calendar entries, recordings and settings stay local. The launcher requests no network permission. The English multi-tap editor has no predictive dictionary. App panels and dialogs are reconstructions. Android may intercept Call, End or Menu depending on the device.
+Gallery includes the bundled wallpapers, clip art, frames and sounds. Use Gallery > Options > Browse files to choose personal files. Settings > Rest. factory sett. asks before resetting launcher appearance and shortcut preferences. It preserves personal content. Drafts, notes, calendar entries, recordings and settings stay local unless you explicitly export or share them. The launcher requests no network permission. The English multi-tap editor has no predictive dictionary. App panels and dialogs are reconstructions. Android may intercept Call, End or Menu depending on the device.
 
 ## Build
 
