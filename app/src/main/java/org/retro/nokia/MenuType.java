@@ -7,7 +7,7 @@ import java.io.*;
 final class MenuType {
     static final int GRID=0, TITLE=1, CENTRE=2, ROW=3, DETAIL=4, TIME=5, CLOCK=6;
     private static final int[] SIZES={16,20,24,24,20,16,26};
-    private final Home home;
+    private final NokiaFont font;
     private final Bitmap glyphs;
     private final int[][] advances=new int[7][95];
     private final Rect src=new Rect(),dst=new Rect();
@@ -15,9 +15,13 @@ final class MenuType {
     private int tint;
 
     MenuType(Home home) {
-        this.home=home;
+        this(home,home.font);
+    }
+
+    MenuType(android.content.Context context,NokiaFont font) {
+        this.font=font;
         paint.setFilterBitmap(false);
-        try (InputStream stream=home.getAssets().open("font/menu.png")) {
+        try (InputStream stream=context.getAssets().open("font/menu.png")) {
             glyphs=BitmapFactory.decodeStream(stream);
         } catch (IOException e) { throw new IllegalStateException(e); }
         for (int face=0;face<advances.length;face++)
@@ -28,7 +32,7 @@ final class MenuType {
         int width=0;
         for (int i=0;i<s.length();i++) {
             int index=s.charAt(i)-32;
-            if (index<0 || index>=95) return (int)Math.ceil(home.width(s,SIZES[face],false));
+            if (index<0 || index>=95) return (int)Math.ceil(font.width(s,SIZES[face],false));
             width+=advances[face][index];
         }
         return width;
@@ -41,11 +45,11 @@ final class MenuType {
             int index=s.charAt(n)-32;
             if (index<0 || index>=95) {
                 int size=SIZES[face];
-                while (size>12 && home.width(s,size,false)>width) size--;
-                int len=Math.round(home.width(s,size,false));
+                while (size>12 && font.width(s,size,false)>width) size--;
+                int len=Math.round(font.width(s,size,false));
                 if (align==Paint.Align.RIGHT) x-=len;
                 if (align==Paint.Align.CENTER) x-=len/2;
-                home.text(c,s,x,baseline,size,false,color);
+                font.draw(c,s,x,baseline,size,false,color);
                 return;
             }
             if (used+advances[face][index]>width) break;

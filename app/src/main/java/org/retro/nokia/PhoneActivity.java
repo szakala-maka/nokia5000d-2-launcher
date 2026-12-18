@@ -2,6 +2,15 @@ package org.retro.nokia;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.ContentUris;
+import android.content.ContentResolver;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.provider.ContactsContract;
+import java.io.IOException;
+import java.io.InputStream;
 import android.media.AudioManager;
 import android.os.*;
 import android.telecom.*;
@@ -30,9 +39,40 @@ public final class PhoneActivity extends Activity {
     Page page=Page.CALL;
     final List<Item> items=new ArrayList<>();
     int selected;
-    private int lastState=-1, toneKey=-1;
+    private int lastState=-1, toneKey=-1, sentTones;
     private PhoneFace face;
     private boolean keypad;
+    private String photoNumber="";
+    private int photoRequest;
+
+    // Read a bounded Contacts thumbnail only when access is already granted.
+    // Do not block Telecom, ask for a permission mid-call, or cache photos on disk.
+    private void updatePhoto(String number) {
+        if (number.equals(photoNumber)) return;
+        photoNumber=number;
+        face.photo(null);
+        int request=++photoRequest;
+        if (number.isEmpty() || checkSelfPermission(android.Manifest.permission.READ_CONTACTS)
+                !=android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        ContentResolver resolver=getContentResolver();
+        new Thread(()->{
+            Uri lookup=Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI,Uri.encode(number));
+            try (Cursor rows=resolver.query(lookup,new String[]{ContactsContract.PhoneLookup.CONTACT_ID},
+                    null,null,null)) {
+                if (rows==null || !rows.moveToFirst()) return;
+                Uri contact=ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI,rows.getLong(0));
+                try (InputStream stream=ContactsContract.Contacts.openContactPhotoInputStream(resolver,contact,false)) {
+                    if (stream==null) return;
+                    Bitmap bitmap=BitmapFactory.decodeStream(stream);
+                    runOnUiThread(()->{
+                        if (request==photoRequest && call!=null && !isDestroyed()) face.photo(bitmap);
+                    });
+                }
+            } catch (IOException | RuntimeException unavailable) {
+                // A missing thumbnail or revoked grant leaves the theme visible.
+            }
+        },"Caller photo").start();
+    }
     private final Runnable timeout=this::stopTone;
 
     @Override public void onCreate(Bundle saved) {
@@ -83,6 +123,7 @@ public final class PhoneActivity extends Activity {
         service=null;
         call=null;
         items.clear();
+        updatePhoto("");
         super.onStop();
     }
     @Override public void onWindowFocusChanged(boolean focused) {
@@ -96,6 +137,7 @@ public final class PhoneActivity extends Activity {
         if (!service.lines().contains(call) || ringing(state(first)) ||
                 state(first)==STATE_SELECT_PHONE_ACCOUNT || state(call)!=lastState) {
             if (call!=first || lastState!=state(first)) {
+                sentTones=0;
                 stopTone();
                 call=first;
                 page=Page.CALL;
@@ -112,6 +154,7 @@ public final class PhoneActivity extends Activity {
 
     private void page(Page value) {
         stopTone();
+        if (value!=Page.KEYPAD) sentTones=0;
         page=value;
         selected=0;
         rebuild();
@@ -122,13 +165,20 @@ public final class PhoneActivity extends Activity {
         Call c=call;
         switch (page) {
             case OPTIONS -> {
-                if (!service.routes().isEmpty()) add("Audio output",()->page(Page.AUDIO));
-                if (state(c)==STATE_ACTIVE) add("Keypad",()->page(Page.KEYPAD));
+                Map<String,Runnable> routes=service.routes();
+                if (state(c)==STATE_ACTIVE && c.getDetails().can(Details.CAPABILITY_MUTE))
+                    add(service.muted()?"Unmute":"Mute",()->service.setMuted(!service.muted()));
+                if (service.audio().equals("Speaker")) {
+                    if (routes.containsKey("Earpiece")) add("Handset",routes.get("Earpiece"));
+                } else if (routes.containsKey("Speaker")) add("Loudspeaker",routes.get("Speaker"));
+                if (state(c)==STATE_ACTIVE) add("Send DTMF tones",()->page(Page.KEYPAD));
                 if (state(c)==STATE_ACTIVE && c.getDetails().can(Details.CAPABILITY_HOLD))
                     add("Hold",c::hold);
                 if (state(c)==STATE_HOLDING && c.getDetails().can(Details.CAPABILITY_HOLD))
                     add("Unhold",c::unhold);
                 if (service.lines().size()>1) add("Other call",()->switchLine(1));
+                if (!routes.isEmpty()) add("Audio output",()->page(Page.AUDIO));
+                add("End call",()->service.end(c));
                 add("Hide call",this::finish);
             }
             case AUDIO -> {
@@ -156,7 +206,24 @@ public final class PhoneActivity extends Activity {
         selected=Math.min(selected,Math.max(0,items.size()-1));
         face.setContentDescription(PhoneState.label(state(c))+", "+PhoneService.name(c)+", "+
                 String.join(", ",keys()));
-        face.invalidate();
+        redraw();
+    }
+
+    private void redraw() {
+        if (call==null || service==null) return;
+        String other="";
+        List<Call> lines=service.lines();
+        if (lines.size()>1) {
+            Call next=lines.get((lines.indexOf(call)+1)%lines.size());
+            other=PhoneState.label(state(next))+" - "+PhoneService.name(next);
+        }
+        String[] rows=items.stream().map(i->i.text).toArray(String[]::new);
+        if (page==Page.KEYPAD) rows=new String[]{"****************".substring(0,sentTones)};
+        String number=PhoneService.number(call);
+        updatePhoto(call.getDetails().hasProperty(Details.PROPERTY_CONFERENCE)?"":number);
+        face.display(state(call),PhoneService.name(call),number,other,
+                call.getDetails().getConnectTimeMillis(),service.muted(),service.audio(),
+                page,rows,selected,keys());
     }
 
     String[] keys() {
@@ -168,7 +235,7 @@ public final class PhoneActivity extends Activity {
         String center=state(call)==STATE_HOLDING ?
                 (call.getDetails().can(Details.CAPABILITY_HOLD)?"Unhold":"") :
                 call.getDetails().can(Details.CAPABILITY_MUTE)?(service.muted()?"Unmute":"Mute"):"";
-        return new String[]{"Options",center,"End"};
+        return new String[]{"Options",center,"End call"};
     }
 
     private void choose(int index) {
@@ -224,10 +291,13 @@ public final class PhoneActivity extends Activity {
         face.invalidate();
     }
     void digit(int key,char digit) {
-        if (call==null || state(call)!=STATE_ACTIVE || page==Page.WAIT) return;
+        if (call==null || state(call)!=STATE_ACTIVE) return;
+        if (page!=Page.CALL && page!=Page.KEYPAD) return;
         stopTone();
         if (page!=Page.KEYPAD) page(Page.KEYPAD);
         service.play(call,digit);
+        sentTones=Math.min(16,sentTones+1);
+        redraw();
         toneKey=key;
         face.postDelayed(timeout,3000);
     }
@@ -246,7 +316,8 @@ public final class PhoneActivity extends Activity {
             else if (key>=KEYCODE_NUMPAD_0 && key<=KEYCODE_NUMPAD_9) ch='0'+key-KEYCODE_NUMPAD_0;
         }
         if (PAD.indexOf(ch)>=0) {
-            if (!repeat) digit(key,(char)ch);
+            if (!repeat && page==Page.OPTIONS && ch>='1' && ch<='9') choose(ch-'1');
+            else if (!repeat) digit(key,(char)ch);
             return true;
         }
         switch (key) {
@@ -260,7 +331,7 @@ public final class PhoneActivity extends Activity {
                 int delta=(key==KEYCODE_DPAD_UP || key==KEYCODE_DPAD_LEFT)?-1:1;
                 if (!items.isEmpty()) {
                     selected=Math.floorMod(selected+delta,items.size());
-                    face.invalidate();
+                    redraw();
                 } else if (page==Page.CALL && !repeat) switchLine(delta);
             }
             default -> { return super.onKeyDown(key,e); }

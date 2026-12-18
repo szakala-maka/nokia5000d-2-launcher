@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.AssetFileDescriptor;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -17,12 +18,16 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static android.view.KeyEvent.*;
 
 final class NokiaMediaPlayer extends NokiaMediaPanel {
-    private final List<Media.Entry> queue;
+    private static final String EMPTY = "No content selected";
+    private List<Media.Entry> songs, queue;
+    private Order order;
     private final AudioManager audio;
     private final AudioAttributes attributes = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
@@ -34,15 +39,18 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
     };
 
     private MediaPlayer player;
-    private int index, duration, position, repeat;
+    private int index, duration, position, pad, volume = 4;
+    private boolean repeat, shuffle, muted, notice;
     private boolean playing, autoplay, loading, finished, focused;
     private volatile int request;
+    private final Runnable clearPad = () -> { pad = 0; ui.repaint(); };
+    private final Runnable clearNotice = () -> { notice = false; ui.repaint(); };
     private final Runnable tick = new Runnable() {
         public void run() {
             if (closed || !playing || player == null) return;
             try { position = player.getCurrentPosition(); }
             catch (IllegalStateException error) { failed(); return; }
-            ui.refresh();
+            ui.repaint();
             media.main.postDelayed(this, 300);
         }
     };
@@ -50,17 +58,40 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
     NokiaMediaPlayer(Media media, List<Media.Entry> queue, int index) {
         super(media, "Music player");
         this.queue = queue;
-        this.index = index;
+        this.index = index >= 0 && index < queue.size() ? index : -1;
+        if (this.index < 0) songs = queue;
+        order = new Order(queue.size(), this.index, false);
         audio = ui.activity().getSystemService(AudioManager.class);
     }
 
+    // Keep the list in display order. A permutation makes Previous retrace Next
+    // and lets shuffled playback reach every track once before it stops.
+    static final class Order {
+        private final List<Integer> tracks = new ArrayList<>();
+
+        Order(int count, int current, boolean shuffle) {
+            for (int i = 0; i < count; i++) tracks.add(i);
+            if (shuffle && current >= 0) {
+                Collections.swap(tracks, 0, current);
+                Collections.shuffle(tracks.subList(1, count));
+            }
+        }
+
+        int next(int current, int delta, boolean wrap) {
+            int at = tracks.indexOf(current);
+            if (at < 0) return -1;
+            int next = at + delta;
+            if (!wrap && (next < 0 || next >= tracks.size())) return -1;
+            return tracks.get(Math.floorMod(next, tracks.size()));
+        }
+    }
+
     void begin() {
-        audioArtwork("art/335.png");
         IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         if (Build.VERSION.SDK_INT >= 33)
             ui.activity().registerReceiver(unplugged, filter, Context.RECEIVER_NOT_EXPORTED);
         else ui.activity().registerReceiver(unplugged, filter);
-        load(index);
+        if (index >= 0) load(index);
     }
 
     private void source(MediaPlayer mp, Media.Entry entry) throws IOException {
@@ -83,13 +114,13 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
 
     private void load(int next) {
         reset();
-        index = Math.floorMod(next, queue.size());
+        index = next;
         Media.Entry entry = queue.get(index);
         int token = ++request;
         autoplay = loading = true;
         finished = false;
         position = duration = 0;
-        ui.refresh();
+        ui.repaint();
         media.background(() -> {
             if (closed || token != request) return;
             MediaPlayer mp;
@@ -120,7 +151,8 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
                     if (p != player || !playing) return;
                     // A preview of one ringtone or voice memo stops at its end.
                     boolean song = entry.bundledSong() || "content".equals(entry.uri.getScheme());
-                    if (repeat == 1 || (song && index + 1 < queue.size())) load(index + 1);
+                    int following = song ? order.next(index, 1, repeat) : repeat ? index : -1;
+                    if (following >= 0) load(following);
                     else {
                         playing = false;
                         finished = true;
@@ -128,10 +160,12 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
                         pause();
                     }
                 });
-                duration = Math.max(0, mp.getDuration());
-                mp.setLooping(repeat == 2);
-                if (autoplay) play();
-                else ui.refresh();
+                try {
+                    duration = Math.max(0, mp.getDuration());
+                    if (!applyVolume()) return;
+                    if (autoplay) play();
+                    else ui.repaint();
+                } catch (IllegalStateException error) { failed(); }
             });
         });
     }
@@ -141,11 +175,14 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
         try {
             if (!focused) focused = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
             if (!focused) {
-                ui.refresh();
+                ui.repaint();
                 ui.note("Audio in use");
                 return;
             }
-            if (finished) seek(0);
+            if (finished) {
+                seek(0);
+                if (player == null) return;
+            }
             player.start();
             playing = true;
             media.main.removeCallbacks(tick);
@@ -161,7 +198,7 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
         playing = false;
         media.main.removeCallbacks(tick);
         abandon();
-        if (!closed) ui.refresh();
+        if (!closed) ui.repaint();
     }
 
     private void abandon() {
@@ -181,7 +218,7 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
 
     private void failed() {
         reset();
-        ui.refresh();
+        ui.repaint();
     }
 
     private void seek(long target) {
@@ -192,49 +229,128 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
         catch (IllegalStateException error) { failed(); }
     }
 
-    private void volume(boolean louder) {
+    private boolean applyVolume() {
+        if (player == null) return false;
+        float gain = muted ? 0f : volume / 10f;
         try {
-            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
-                    louder ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, 0);
-        } catch (SecurityException ignored) { ui.note("Use volume keys"); }
+            player.setVolume(gain, gain);
+            return true;
+        } catch (IllegalStateException error) {
+            failed();
+            return false;
+        }
     }
 
-    public String[] keys() {
-        return new String[]{"Repeat", loading ? "" : player == null ? "Retry" : playing ? "Pause" : "Play", "Back"};
+    private void options() {
+        ui.options(() -> {
+            ui.item("Now playing", () -> {
+                ui.back();
+                list("Now playing", index < 0 ? Collections.emptyList() : queue);
+            });
+            ui.item("All songs", () -> {
+                ui.back();
+                if (songs == null) songs = media.songs(); // Entered through a Gallery preview.
+                list("All songs", songs);
+            });
+            ui.item(repeat ? "Repeat off" : "Repeat on", () -> {
+                repeat = !repeat;
+                ui.back();
+            });
+            ui.item(shuffle ? "Shuffle off" : "Shuffle on", () -> {
+                shuffle = !shuffle;
+                order = new Order(queue.size(), index, shuffle);
+                ui.back();
+            });
+            ui.item(muted ? "Unmute audio" : "Mute audio", () -> {
+                muted = !muted;
+                applyVolume();
+                ui.back();
+            });
+        });
+    }
+
+    private void list(String title, List<Media.Entry> entries) {
+        ui.compact(title, () -> {
+            ui.layout(Ui.Layout.SONGS, "", null);
+            if (entries.isEmpty()) {
+                ui.icon(null, "(empty)", "", null);
+                ui.soft("", null, "");
+                return;
+            }
+            for (int i = 0; i < entries.size(); i++) {
+                int selected = i;
+                ui.icon("art/540.png", entries.get(i).title(), "", () -> {
+                    ui.back();
+                    queue = entries;
+                    order = new Order(queue.size(), selected, shuffle);
+                    load(selected);
+                });
+            }
+            ui.soft("", null, "Play");
+        });
+    }
+
+    public boolean fullScreen() { return true; }
+
+    public String[] keys() { return new String[]{"Options", "", "Back"}; }
+
+    private void press(int direction) {
+        pad = direction;
+        media.main.removeCallbacks(clearPad);
+        media.main.postDelayed(clearPad, 150);
+    }
+
+    private void noSelection() {
+        notice = true;
+        media.main.removeCallbacks(clearNotice);
+        media.main.postDelayed(clearNotice, 1600);
+    }
+
+    private void skip(int delta) {
+        int next = order.next(index, delta, true);
+        if (next < 0) noSelection();
+        else load(next);
     }
 
     boolean handle(int key) {
+        if (notice) {
+            media.main.removeCallbacks(clearNotice);
+            notice = false;
+        }
         switch (key) {
-            case KEYCODE_SOFT_LEFT:
-                repeat = (repeat + 1) % 3;
-                if (player != null) player.setLooping(repeat == 2);
-                break;
-            case KEYCODE_1:
-            case KEYCODE_MEDIA_PREVIOUS:
-            case KEYCODE_DPAD_LEFT: load(index - 1); break;
-            case KEYCODE_3:
-            case KEYCODE_MEDIA_NEXT:
-            case KEYCODE_DPAD_RIGHT: load(index + 1); break;
-            case KEYCODE_2:
-            case KEYCODE_DPAD_UP: volume(true); break;
-            case KEYCODE_8:
-            case KEYCODE_DPAD_DOWN: volume(false); break;
-            case KEYCODE_MEDIA_REWIND:
-            case KEYCODE_4: seek(position - seekStep()); break;
-            case KEYCODE_MEDIA_FAST_FORWARD:
-            case KEYCODE_6: seek(position + seekStep()); break;
-            case KEYCODE_MEDIA_PAUSE: pause(); break;
-            case KEYCODE_MEDIA_PLAY:
-            case KEYCODE_MEDIA_PLAY_PAUSE:
-            case KEYCODE_DPAD_CENTER:
-                if (loading) break;
-                if (player == null) load(index);
+            case KEYCODE_SOFT_LEFT -> options();
+            case KEYCODE_1, KEYCODE_MEDIA_PREVIOUS, KEYCODE_DPAD_LEFT -> {
+                press(MediaFace.LEFT);
+                skip(-1);
+            }
+            case KEYCODE_3, KEYCODE_MEDIA_NEXT, KEYCODE_DPAD_RIGHT -> {
+                press(MediaFace.RIGHT);
+                skip(1);
+            }
+            case KEYCODE_2, KEYCODE_DPAD_UP, KEYCODE_8, KEYCODE_DPAD_DOWN -> {
+                boolean louder = key == KEYCODE_2 || key == KEYCODE_DPAD_UP;
+                press(louder ? MediaFace.UP : MediaFace.DOWN);
+                volume = Math.max(0, Math.min(10, volume + (louder ? 1 : -1)));
+                applyVolume();
+            }
+            case KEYCODE_MEDIA_REWIND, KEYCODE_4, KEYCODE_MEDIA_FAST_FORWARD, KEYCODE_6 -> {
+                boolean forward = key == KEYCODE_6 || key == KEYCODE_MEDIA_FAST_FORWARD;
+                press(forward ? MediaFace.FORWARD : MediaFace.REWIND);
+                if (index < 0) noSelection();
+                else seek(position + (forward ? seekStep() : -seekStep()));
+            }
+            case KEYCODE_MEDIA_PAUSE -> pause();
+            case KEYCODE_MEDIA_PLAY, KEYCODE_MEDIA_PLAY_PAUSE, KEYCODE_DPAD_CENTER -> {
+                press(MediaFace.CENTRE);
+                if (index < 0) noSelection();
+                else if (loading) autoplay = key == KEYCODE_MEDIA_PLAY || !autoplay;
+                else if (player == null) load(index);
                 else if (playing && key != KEYCODE_MEDIA_PLAY) pause();
                 else play();
-                break;
-            default: return false;
+            }
+            default -> { return false; }
         }
-        ui.refresh();
+        ui.repaint();
         return true;
     }
 
@@ -244,37 +360,39 @@ final class NokiaMediaPlayer extends NokiaMediaPanel {
     }
 
     void render(Canvas c) {
-        ui.text(c, (index + 1) + "/" + queue.size(), 9, 21, 16, true, ink);
-        ui.text(c, "Vol.", w - 119, 21, 16, false, ink);
-        int level = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
-        int max = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
-        for (int i = 0; i < 10; i++) {
-            int x = w - 87 + i * 8;
-            box(c, x, 17 - i, x + 6, 21, i * max < level * 10 ? ink : line);
+        MediaFace.draw(ui, c, h, false, playing, muted, volume, pad);
+        String counter = index < 0 ? "0/0" : (index + 1) + "/" + queue.size();
+        ui.lcd(c, counter, MenuType.TITLE, 238, 40, 100, MediaFace.BLUE, Paint.Align.RIGHT);
+        String title = index < 0 ? EMPTY : queue.get(index).title();
+        c.save();
+        c.clipRect(0, 46, 231, 88);
+        MediaFace.detail(ui, c, title, 9, 75, 222, Paint.Align.LEFT);
+        c.restore();
+        if (index >= 0 && !loading && player == null)
+            ui.lcd(c, "Cannot play", MenuType.DETAIL, 9, 101, 222, WHITE, Paint.Align.LEFT);
+
+        ui.lcd(c, time(position), MenuType.TIME, 9, h - 88, 49, MediaFace.CYAN, Paint.Align.LEFT);
+        if (duration > 0) {
+            ui.lcd(c, time(duration), MenuType.TIME, 231, h - 88, 49, MediaFace.CYAN, Paint.Align.RIGHT);
+            int progress = Math.round(122f * position / duration);
+            if (progress > 0) ui.art(c, "art/118.png", 59, h - 98, Math.min(122, progress), 5);
         }
-
-        int y = h / 2;
-        String state = loading ? "Opening..." : player == null ? "Cannot play" : finished ? "Stopped"
-                : playing ? "Playing" : "Paused";
-        status(c, state, y - 70);
-        label(c, queue.get(index).title(), y - 32, 20, true, ink);
-        elapsed(c, position, y + 15);
-
-        float progress = Math.min(1f, position / (float) Math.max(1, duration));
-        box(c, 12, y + 28, w - 12, y + 34, line);
-        box(c, 12, y + 28, 12 + Math.round((w - 24) * progress), y + 34, ink);
-        String total = time(duration);
-        ui.text(c, total, w - 12 - ui.width(total, 16, false), y + 55, 16, false, ink);
-        ui.text(c, repeat == 0 ? "Repeat off" : repeat == 1 ? "Repeat all" : "Repeat one",
-                12, y + 55, 16, false, ink);
-
-        label(c, "1/3 Track     2/8 Volume", h - 32, 16, false, ink);
-        label(c, "4/6 Seek", h - 11, 16, false, ink);
+        ui.art(c, repeat ? "art/119.png" : "art/120.png", 10, h - 59, 20, 18);
+        ui.art(c, shuffle ? "art/121.png" : "art/122.png", 40, h - 59, 19, 18);
+        if (notice) {
+            c.drawColor(0x80000000);
+            ui.popup(c, h - 158, 130);
+            ui.lcd(c, "No content", MenuType.ROW, 10, h - 130, 170, 0xff000000, Paint.Align.LEFT);
+            ui.lcd(c, "selected", MenuType.ROW, 10, h - 102, 170, 0xff000000, Paint.Align.LEFT);
+            ui.art(c, "art/690.png", 174, h - 116, 54, 46);
+        }
     }
 
     void backgrounded() { pause(); }
 
     void release() {
+        media.main.removeCallbacks(clearPad);
+        media.main.removeCallbacks(clearNotice);
         ui.activity().unregisterReceiver(unplugged);
         reset();
     }

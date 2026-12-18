@@ -154,6 +154,9 @@ public final class Home extends Activity implements Ui {
     public void refreshMenu(String title) {
         if (page()!=null && page().title.equals(title)) refresh();
     }
+    public void repaint() { screen.invalidate(); }
+    public void mediaStatus(Canvas c,int color) { screen.status(c,false,color); }
+    public void popup(Canvas c,int y,int height) { screen.popup(c,y,height); }
     public void refresh() {
         if (Looper.myLooper()!=Looper.getMainLooper()) { screen.post(this::refresh); return; }
         if (isDestroyed()) return;

@@ -17,7 +17,7 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
     assert apk.testzip() is None
     files=apk.namelist()
     assert not any(name.endswith(('.mcusw','.ppm_el','.ppm_ej','.jks','.class')) for name in files)
-    for name in ('art','themes','font','pictures','tones','single','icons','jme','calc','converter','opera','download'):
+    for name in ('art','themes','font','pictures','tones','single','icons','jme','calc','converter','opera','download','recorder'):
         for f in (Path('app/src/main/assets')/name).rglob('*'):
             if f.is_file():
                 packed=apk.read(f.relative_to('app/src/main').as_posix())

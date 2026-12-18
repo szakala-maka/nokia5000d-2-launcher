@@ -1,0 +1,12 @@
+// Local, permission-free APK for the synthetic PhoneFace scenes. Never used for publication.
+gradle.beforeProject { p ->
+    if (p.name == 'app') {
+        p.plugins.withId('com.android.application') {
+            p.androidComponents.finalizeDsl { dsl ->
+                dsl.defaultConfig.applicationId = 'org.retro.nokia.fixture'
+                dsl.sourceSets.main.manifest.srcFile(p.rootProject.file('tools/phone-preview/AndroidManifest.xml'))
+                dsl.sourceSets.main.java.srcDir(p.rootProject.file('tools/phone-preview'))
+            }
+        }
+    }
+}

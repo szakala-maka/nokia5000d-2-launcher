@@ -11,9 +11,23 @@ Allow call and message notifications. Android 14 and later may also require **Fu
 ## Phone
 
 * Type digits on standby. Press the green key or **Options → Call**, then confirm. Centre opens a contact editor with the number filled in. Enter + by pressing * twice at the start. Use Left and Right to move the cursor and Clear to remove a digit.
-* Centre answers an incoming call. The right softkey rejects it. During a call, Centre toggles mute when supported. Options includes audio output, hold and switching calls when available. Digits, * and # send tones. Leave the tone screen with Back before pressing the right softkey to end the call.
+* Centre answers an incoming call. The right softkey rejects it. During a call, Centre toggles mute when supported. Options includes loudspeaker or handset, audio output, hold, and switching calls when available. Digits, * and # send tones. Leave the tone screen with Back before pressing the right softkey to end the call.
 * For an existing call, use its Android notification. The green key on standby also attempts to reopen the call. The call window blocks screenshots to keep caller details private.
 * **Names → Options** offers search, favourites and new contacts. Saving asks for confirmation. Editing affects one number and the associated name. Use Android's editor for linked accounts and other fields. **Log → All calls → Options** provides search and call filters. Lists load 24 entries per page.
+
+### Call screens in 0.14.0
+
+Incoming, outgoing and connected calls now use separate animations. The caller appears in the lower part of the display. The space above is reserved for a contact picture, the mute indicator or another line. A picture requires an existing Contacts grant and a matching Android thumbnail. The duration is based on the time Android reports the call connected. The right softkey reads **End call** so the call can be ended even if Android intercepts a physical End key.
+
+![Incoming](screens/call-incoming.png) ![Calling](screens/call-outgoing.png) ![Connected](screens/call-active.png) ![Muted with loudspeaker](screens/call-muted.png)
+
+![Call options](screens/call-options.png) ![Sending tones](screens/call-tones.png) ![Held with a second line](screens/call-held.png)
+
+These are Android renders with synthetic caller data. The separate test app in `tools/phone-preview` uses the same drawing code and has no phone permissions. The production call window still blocks screenshots. To build the test app, run `gradlew -I tools/phone-preview/preview.gradle :app:assembleDebug` and install the debug APK on a test device. Run `adb shell am start -S -W -n org.retro.nokia.fixture/org.retro.nokia.PhonePreview --ei scene 0` for the first picture. Scenes 0 through 6 follow the order above.
+
+The 03.50 firmware guest has no SIM or network. A normal test number produced an emergency-only notice. A separate offline attempt in the isolated ARM model showed the handset indicator and End call label. No network call was made. The incoming, outgoing and connected assignments to bank 0 templates `0x113e`, `0x118b` and `0x1770` are inferred. Their caller fields, full-width 12-pixel animation zones and 100-pixel mute image fit the original artwork. The caller strip colour, wording, exact key assignments and photo placement still need comparison with a connected handset.
+
+PPM records 185, 186 and 187 contain 36, 36 and 45 frames respectively, all 100 ms long. The artwork matches across both supplied builds. `tools/stage.py` packs the frames into three PNG strips. `tools/call_art.py` decodes EJ legacy indicators 19 and 46 after the 03.50 graphics extraction.
 
 ## Text messages
 

@@ -14,7 +14,7 @@ interface Ui {
     void menu(String title, Runnable build);
     default void compact(String title, Runnable build) { menu(title,build); }
     default void options(Runnable build) { compact("Options",build); }
-    enum Layout { NORMAL, NAMES, CARD, MESSAGES, CALLS, FOLDERS }
+    enum Layout { NORMAL, SONGS, NAMES, CARD, MESSAGES, CALLS, FOLDERS }
     default void layout(Layout layout, String heading, Runnable call) {}
     default void markable() {}
     default int selection() { return 0; }
@@ -24,6 +24,9 @@ interface Ui {
     void icon(String path, String label, String detail, Runnable action);
     void soft(String left, Runnable options, String center);
     void refresh();
+    default void repaint() { refresh(); }
+    default void mediaStatus(Canvas c,int color) {}
+    default void popup(Canvas c,int y,int height) {}
     default void refreshMenu(String title) { refresh(); }
     void back();
     void home();

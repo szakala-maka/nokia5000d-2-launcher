@@ -15,13 +15,23 @@ def stage(src, dest):
     path.parent.mkdir(parents=True,exist_ok=True)
     copyfile(src,path)
 
-for i in [220,458,459,460,469,470,471,472,473,505,590,660,661,662,663,665,666,667,668,0,1,112,113,218,227,228,233,244,248,250,271,*range(283,337+1),*range(340,355),
+for i in [*range(118,136),*range(138,149),540,690,810,812,813,815,820,*range(927,943),
+          220,458,459,460,469,470,471,472,473,505,590,660,661,662,663,665,666,667,668,0,1,112,113,218,227,228,233,244,248,250,271,*range(283,337+1),*range(340,355),
           151,154,156,160,247,267,264,268,368,415,436,448,450,516,517,518,520,553,589,616,624,
           407,409,411,413,414,420,421,422,423,425,426,428,429,432,433,434,435,437,468,
           *range(720,746,2),754,759,762,763,805,807,808,817,818,819]:
     for src in ppm.glob(f'{i}*.png'):
         if src.stem.split('-')[0]==str(i):
             stage(src,'art/'+src.name)
+# Incoming, outgoing and connected caller-ID strips. Preserve all frames in order.
+for i,frames in [(14,36),(15,36),(16,45)]:
+    strip=Image.new('RGBA',(240,12*frames))
+    for j in range(frames):
+        source=ppm/(str(i)+(f'-{j}' if j else '')+'.png')
+        strip.paste(Image.open(source),(0,12*j))
+    strip.save(assets/f'art/cli-{i}.png')
+for i in [3,5,8]:
+    stage(ppm/f'{i}.png',f'art/{i}.png')
 for icon,source in [('name',260),('mobile',663),('home',660)]:
     Image.open(ppm/f'{source}.png').crop((1,1,23,23)).save(assets/f'art/contact-{icon}.png')
 for src in (content/'icons').glob('*.png'):

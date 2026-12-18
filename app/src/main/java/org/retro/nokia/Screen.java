@@ -286,7 +286,8 @@ final class Screen extends View {
                 rect(c,0,0,240,h,0x99000000);
                 int count=Math.min(7,overlay.rows.size());
                 int rh=count>=4?32:34;
-                int y=h-KEYS-2-(overlay.question==null?10+count*rh:129);
+                int pad=page!=null && page.panel instanceof NokiaMediaPlayer?7:5;
+                int y=h-KEYS-2-(overlay.question==null?2*pad+count*rh:129);
                 if (overlay.panel!=null) {
                     c.save(); c.translate(0,TOP); c.clipRect(0,0,240,h-TOP-KEYS);
                     overlay.panel.draw(c,240,h-TOP-KEYS); c.restore();
@@ -294,7 +295,7 @@ final class Screen extends View {
                 if (overlay.question!=null)
                     type.draw(c,overlay.question,MenuType.ROW,10,y+29,220,BLACK,Paint.Align.LEFT);
                 else for (int i=Math.max(0,overlay.selected-count+1),j=0;j<count;i++,j++) {
-                    int top=y+5+j*rh;
+                    int top=y+pad+j*rh;
                     if (i==overlay.selected) image(c,dir+"bar.png",3,top,220,rh);
                     type.draw(c,overlay.rows.get(i).label,MenuType.ROW,5,top+24,218,
                             i==overlay.selected && ink!=BLACK?WHITE:ink,Paint.Align.LEFT);
@@ -353,6 +354,9 @@ final class Screen extends View {
         a.text(c,title,x-Math.round(a.width(title,size,bold)),y,size,bold,color);
     }
     private void status(Canvas c,boolean idle) {
+        status(c,idle,dir.endsWith("/Lights/") || dir.endsWith("/Neon Grid/")?WHITE:ink);
+    }
+    void status(Canvas c,boolean idle,int clockColor) {
         // Legacy PPM graphics. The four five-pixel bars fit between the
         // measured antenna and battery origins with a two-pixel inset.
         image(c,"art/antenna.png",2,0,10,22);
@@ -368,7 +372,7 @@ final class Screen extends View {
             String t=DisplaySettings.time(a);
             type.draw(c,t,MenuType.CLOCK,240,33,64,DisplaySettings.Palette.ink(a,ink==BLACK?0xff848284:ink),Paint.Align.RIGHT);
         } else type.draw(c,DisplaySettings.time(a),MenuType.TIME,240,17,64,
-                dir.endsWith("/Lights/") || dir.endsWith("/Neon Grid/")?WHITE:ink,Paint.Align.RIGHT);
+                clockColor,Paint.Align.RIGHT);
     }
     private void standby(Canvas c) {
         String path=a.get("wall",dir+"wall.png");
@@ -491,7 +495,7 @@ final class Screen extends View {
                 continue;
             }
             if (profiles) { // 0x130f
-                boolean icon=page.markable || ((page.title.equals("New note") || page.title.equals("Create message") || page.title.equals("Bookmarks") ||
+                boolean icon=(page.layout==Ui.Layout.SONGS && row.icon!=null) || page.markable || ((page.title.equals("New note") || page.title.equals("Create message") || page.title.equals("Bookmarks") ||
                         page.title.startsWith("Folder: ")) && row.icon!=null);
                 if (icon) image(c,row.icon,2,top+5,24,24);
                 type.draw(c,row.label,MenuType.ROW,icon?29:2,top+23,icon?193:220,color,Paint.Align.LEFT);

@@ -1,6 +1,5 @@
 package org.retro.nokia;
 
-import android.Manifest;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
@@ -40,7 +39,7 @@ final class Media {
     private final ExecutorService metadata = Executors.newSingleThreadExecutor();
     private boolean checkingSizes;
     private ExecutorService worker;
-    private NokiaMediaPanel active;
+    private final List<NokiaMediaPanel> panels = new ArrayList<>();
     private int selection;
 
     Media(Ui ui, IntSupplier selected, Runnable themes) {
@@ -199,7 +198,11 @@ final class Media {
     }
 
     void radio() {
-        ui.menu("Radio", () -> {
+        show(new NokiaRadio(this));
+    }
+
+    void radioApps() {
+        ui.compact("Settings", () -> {
             ui.icon("art/320.png", "FM radio", "Open phone radio", () -> {
                 for (String id : new String[]{"com.android.fmradio", "com.sec.android.app.fm",
                         "com.miui.fm", "com.motorola.fmplayer", "com.hmdglobal.app.fmradio"}) {
@@ -227,26 +230,11 @@ final class Media {
     }
 
     void player() {
-        ui.menu("Music player", () -> {
-            List<Entry> songs = songs();
-            if (!songs.isEmpty()) ui.icon("art/312.png", "Play all", "", () -> open(songs, 0));
-            ui.icon("art/344.png", "All songs", count(songs), () -> documents("All songs", AUDIO));
-            ui.item("Tones", this::tones);
-            ui.item("Recordings", this::recordings);
-            ui.icon("art/250.png", "Add music", "", () -> pick(AUDIO));
-            ui.soft("Add", () -> pick(AUDIO), "Select");
-        });
+        show(new NokiaMediaPlayer(this, songs(), -1));
     }
 
     void recorder() {
-        ui.menu("Voice recorder", () -> {
-            ui.icon("art/337.png", "Record", "", this::record);
-            ui.item("Recordings", this::recordings);
-        });
-    }
-
-    private void record() {
-        ui.permit(Manifest.permission.RECORD_AUDIO, () -> show(new NokiaMediaRecorder(this, recordingDir())));
+        show(new NokiaMediaRecorder(this, recordingDir()));
     }
 
     private File recordingDir() { return new File(ui.activity().getFilesDir(), "recordings"); }
@@ -261,11 +249,14 @@ final class Media {
         return clips;
     }
 
-    private void recordings() {
+    void recordings() {
         ui.menu("Recordings", () -> {
             List<Entry> clips = clips();
             if (clips.isEmpty()) {
-                ui.icon("art/337.png", "Record new clip", "No recordings", this::record);
+                ui.icon("art/337.png", "Record new clip", "No recordings", () -> {
+                    if (!panels.isEmpty() && panels.get(panels.size()-1) instanceof NokiaMediaRecorder) ui.back();
+                    else recorder();
+                });
                 ui.soft("", null, "Record");
             } else {
                 rows(clips);
@@ -274,7 +265,7 @@ final class Media {
         });
     }
 
-    private List<Entry> songs() {
+    List<Entry> songs() {
         List<Entry> songs = library(AUDIO);
         for (Entry file : bundled("tones", AUDIO)) if (file.bundledSong()) songs.add(file);
         return songs;
@@ -549,19 +540,18 @@ final class Media {
 
     private void show(NokiaMediaPanel panel) {
         selection++;
-        if (active != null) active.close();
-        active = panel;
+        panels.add(panel);
         ui.panel(panel);
         panel.start();
     }
 
     void closed(NokiaMediaPanel panel) {
-        if (active == panel) active = null;
+        panels.remove(panel);
     }
 
     void close() {
         selection++;
-        if (active != null) active.close();
+        for (NokiaMediaPanel panel : new ArrayList<>(panels)) panel.close();
         metadata.shutdownNow();
         if (worker != null) worker.shutdownNow();
     }
