@@ -35,7 +35,7 @@ public final class JmeActivity extends Activity implements JmeRuntime.Host {
         super.onCreate(state);
         String app=getIntent().getStringExtra("app");
         if(app==null||!app.matches("gammon|bloxx|snake")){finish();return;}
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         lcd = new Lcd();
         setContentView(lcd);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -56,6 +56,9 @@ public final class JmeActivity extends Activity implements JmeRuntime.Host {
             return insets;
         });
         runtime=new JmeRuntime(app,new File(getFilesDir(),"jme/"+app),this);
+        runtime.lights=getIntent().getBooleanExtra("lights",true);
+        runtime.vibration=getIntent().getBooleanExtra("vibrate",false);
+        if (runtime.lights) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         runtime.tones=getIntent().getBooleanExtra("tones",true);
         events.start();queue=new Handler(events.getLooper());
         queue.post(()->{
@@ -63,7 +66,7 @@ public final class JmeActivity extends Activity implements JmeRuntime.Host {
         });
     }
     static MIDlet load(android.content.Context context,JmeRuntime runtime,File cache)throws Exception{
-        org.retro.nokia.jme.midp.lcdui.Form.loadTheme(context.getAssets());
+        org.retro.nokia.jme.midp.lcdui.Form.loadTheme(context);
         String app=runtime.app;
         String base="jme/"+app+"/";
         Properties metadata=new Properties();
@@ -105,6 +108,8 @@ public final class JmeActivity extends Activity implements JmeRuntime.Host {
     }
     @Override protected void onResume(){
         super.onResume();
+        resumed=true;
+        if (runtime!=null && runtime.vibration) vibrator=getSystemService(Vibrator.class);
         if(queue!=null)queue.post(()->{
             if(midlet==null||ending.get())return;
             try{started=true;midlet.startOriginal();}catch(Throwable e){failure(e);}
@@ -119,7 +124,28 @@ public final class JmeActivity extends Activity implements JmeRuntime.Host {
         super.onWindowFocusChanged(focused);
         if (!focused) releaseKeys();
     }
+    private boolean resumed;
+    private Vibrator vibrator;
+
+    @Override public boolean vibrate(long millis) {
+        if (vibrator==null || !vibrator.hasVibrator()) return false;
+        runOnUiThread(()->{
+            if (!resumed || !runtime.vibration) return;
+            if (millis<=0) vibrator.cancel();
+            else vibrator.vibrate(VibrationEffect.createOneShot(Math.min(millis,5000),VibrationEffect.DEFAULT_AMPLITUDE));
+        });
+        return true;
+    }
+    @Override public void lights(boolean on) {
+        runOnUiThread(()->{
+            if (!runtime.lights) return;
+            if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
+    }
     @Override protected void onPause(){
+        resumed=false;
+        if (vibrator!=null && runtime.vibration) vibrator.cancel();
         releaseKeys();
         if(queue!=null)queue.post(()->{
             if(started&&!runtime.stopped){

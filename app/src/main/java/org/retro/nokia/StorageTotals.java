@@ -15,7 +15,7 @@ import java.util.zip.ZipFile;
 
 /** Logical payload sizes, independent of the free space reported by Android. */
 final class StorageTotals {
-    long free = -1, gallery = -1, messaging = -1, applications = -1, organiser = -1;
+    long free = -1, gallery = -1, messaging = -1, applications = -1, organiser = -1, bookmarks = -1;
 
     void readFiles(File files, String apk) {
         // Read the APK directory once. Count each packaged file at its original size,
@@ -68,8 +68,13 @@ final class StorageTotals {
 
     void readPreferences(Map<String, ?> prefs) {
         long texts = 0, records = 0;
+        bookmarks=0;
         for (var entry : prefs.entrySet()) {
             String key = entry.getKey();
+            if (key!=null && (key.equals("bookmarks") || key.startsWith("bookmarks."))) {
+                bookmarks+=String.valueOf(entry.getValue()).getBytes(StandardCharsets.UTF_8).length;
+                continue;
+            }
             boolean message = "comms.drafts".equals(key) || "comms.saved".equals(key);
             if (key == null || (!message && !key.startsWith("org."))) continue;
             String value = String.valueOf(entry.getValue());

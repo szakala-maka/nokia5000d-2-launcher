@@ -55,7 +55,9 @@ The following pairs show firmware on the left and Android on the right.
 ![Call settings](screens/compare-set-call.png)
 ![Anykey answer](screens/compare-set-anykey.png)
 
-**Phone** starts with Language settings, Memory status, Automatic keyguard, Security keyguard, Help text activation, Start-up tone and Prepaid tracker. The Android app defaults and Net monitor follow. Language is English. Free memory comes from Android. Category sizes estimate local data and packaged content, excluding shared documents. Prepaid tracking is unavailable. Help appears after 14 seconds on supported rows. The start-up sound uses the bundled Nokia tune as an approximation at the first Home launch within two minutes of device boot. Silent modes suppress it.
+**Phone** starts with Language settings, Memory status, Automatic keyguard, Security keyguard, Help text activation, Start-up tone and Prepaid tracker. The Android app defaults and Net monitor follow. Language is English. Free memory comes from Android. Category sizes estimate local data and packaged content, excluding shared documents. Prepaid tracking is unavailable. Help appears after 14 seconds on supported rows.
+
+On the first Home launch within two minutes of device boot, the launcher shows the [original startup image](preloads.md#applications-and-startup) and plays the 03.50 Wakeup MIDI. Start-up tone, the launcher profile and Android silent modes can suppress the sound. Use the left softkey in Start-up tone to preview. Any key dismisses the picture.
 
 ![Phone settings](screens/compare-set-phone.png)
 ![Memory status](screens/compare-set-memory.png)

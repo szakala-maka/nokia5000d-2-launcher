@@ -25,7 +25,7 @@ final class LauncherBackup {
                  "active","date","clock","operator","wall","url","sms.language" -> true;
             default -> key.startsWith("profiles.") || key.startsWith("display.") ||
                     key.startsWith("phone.") || key.startsWith("standby.") || key.startsWith("call.") ||
-                    key.startsWith("enhancements.") || key.startsWith("connectivity.");
+                    key.startsWith("enhancements.") || key.startsWith("connectivity.") || key.startsWith("suites.");
         };
     }
 

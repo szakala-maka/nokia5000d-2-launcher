@@ -41,32 +41,22 @@ final class Profiles {
         endTone=pool.load(a,R.raw.list_end,1);
     }
 
-    // Only the first HOME launch following device boot. Never play on app
-    // starts, on return from a call, or when Android is in a quiet mode.
-    private int startupStream;
     void stopStartup() {
-        if (startupStream!=0) pool.stop(startupStream);
-        startupStream=0;
+        if (a.page()!=null && a.page().panel instanceof Startup boot) boot.silence();
     }
     void startup(Intent intent) {
-        if (intent==null || !intent.hasCategory(Intent.CATEGORY_HOME) ||
+        if (intent==null || !intent.hasCategory(Intent.CATEGORY_HOME) || a.page()!=null ||
                 android.os.SystemClock.elapsedRealtime()>120000) return;
         int boot=Settings.Global.getInt(a.getContentResolver(),Settings.Global.BOOT_COUNT,-1);
         if (boot<0 || a.prefs().getInt("startupBoot",-1)==boot) return;
         a.prefs().edit().putInt("startupBoot",boot).apply();
-        if (!"On".equals(a.get("phone.startup","On")) || !"On".equals(value(current(),9))) return;
-        try (android.content.res.AssetFileDescriptor file=a.getAssets().openFd("tones/Nokia tune.aac")) {
-            pool.setOnLoadCompleteListener((player,id,status)->{
-                if (status!=0 || id==keyTone || id==endTone || a.isDestroyed() || !Home.foreground ||
-                        a.page()!=null || !a.hasWindowFocus()) return;
-                AudioManager audio=a.getSystemService(AudioManager.class);
-                if (audio!=null && audio.getRingerMode()==AudioManager.RINGER_MODE_NORMAL &&
-                        audio.getMode()==AudioManager.MODE_NORMAL)
-                    startupStream=player.play(id,.28f,.28f,0,0,1f);
-            });
-            pool.load(file,0);
-        } catch (java.io.IOException ignored) {}
+        previewStartup();
     }
+    void previewStartup() {
+        new Startup(a).open("On".equals(a.get("phone.startup","On")) && "On".equals(value(current(),9)));
+    }
+    boolean vibrates() { return value(current(),3).equals("On"); }
+    void applicationTones(String value) { a.save(key(current(),10),value); }
 
     void close() { pool.release(); }
 

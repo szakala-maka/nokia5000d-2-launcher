@@ -7,7 +7,10 @@ import org.retro.nokia.jme.midp.lcdui.*;
 
 /** One original suite per Activity/class loader. All storage is private to the suite. */
 public final class JmeRuntime {
-    public interface Host { void frame(Bitmap image); void ended(); void schedule(Runnable action, int delay); void failure(Throwable error); }
+    public interface Host { void frame(Bitmap image); void ended(); void schedule(Runnable action, int delay); void failure(Throwable error);
+        default boolean vibrate(long millis) { return false; }
+        default void lights(boolean on) {}
+    }
     public static volatile JmeRuntime current;
     public final String app;
     public final File directory;
@@ -16,7 +19,7 @@ public final class JmeRuntime {
     public volatile ClassLoader loader;
     public volatile Displayable display;
     public volatile boolean stopped;
-    public boolean tones=true;
+    public boolean tones=true, lights=true, vibration;
     public final java.util.List<Closeable> handles = new ArrayList<>();
     public JmeRuntime(String app, File directory, Host host) {
         this.app=app; this.directory=directory; this.host=host; directory.mkdirs(); current=this;

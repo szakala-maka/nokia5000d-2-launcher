@@ -99,7 +99,9 @@ final class WebBookmarks {
         });
     }
 
-    private void addFolder() {
+    void create() { edit("",null); }
+
+    void addFolder() {
         a.edit("Folder name","",TYPE_CLASS_TEXT,input->{
             String name=input.trim();
             if (name.isEmpty()) { a.note("Enter folder name"); return; }

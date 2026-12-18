@@ -49,6 +49,7 @@ Back sends the right command on release. Holding it through Android's long-press
 
 ## Compatibility and checks
 
-- Each game gets private record stores under `files/jme/<app>/rms/`. The shim reports an English Nokia 5000d-2 environment. High-level forms use the launcher’s Blue Impressions artwork and Nokia fonts. Layout and font metrics are approximate. The numeric keypad does not emulate multi-tap alphabetic typing.
-- The host blocks connections, SMS, external actions, vibration and light changes. Backgammon's original permission-denial path disables remote matches. Audio uses Android's available MediaPlayer codecs. None of these three archives references M3G.
+- Each game gets private record stores under `files/jme/<app>/rms/`. The shim reports an English Nokia 5000d-2 environment. High-level forms use the launcher theme and captured Nokia glyphs. Help wrapping and pagination remain approximate. The numeric keypad does not emulate multi-tap alphabetic typing.
+- The host blocks connections, SMS and external actions. Backgammon's original permission-denial path disables remote matches. Audio uses Android's available MediaPlayer codecs. None of these three archives references M3G.
+- Application lights controls whether the game can keep its own window awake. Application vibration follows the launcher profile by default. Android handles motor availability. The launcher limits individual vibration requests to five seconds and cancels them on pause.
 - To check a build on Android, start each game from the launcher and enter gameplay. Check both softkeys, number keys and repeat. Pause while holding a direction and confirm it clears on resume. Check audio and saved progress after exiting and reopening. Test short and held Back separately, then Escape. Runtime failures use the log tag `NokiaJme`.

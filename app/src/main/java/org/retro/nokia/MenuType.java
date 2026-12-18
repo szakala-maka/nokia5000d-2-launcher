@@ -57,10 +57,6 @@ final class MenuType {
     private final Paint paint=new Paint();
     private int tint;
 
-    MenuType(Home home) {
-        this(home,home.font);
-    }
-
     MenuType(Context context,NokiaFont font) {
         this.font=font;
         atlas=atlas(context);

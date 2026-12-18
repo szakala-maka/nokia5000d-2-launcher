@@ -175,74 +175,45 @@ final class Menus {
         });
     }
 
-    private void applications() {
-        // Original installed suite sizes shown by RM-362 EJ, including suite data.
-        a.menu("Applications",()->{
-            a.icon(path(250),"Games","685 kB",()->openFolder("Games",this::games));
-            a.icon(path(250),"Collection","677 kB",()->openFolder("Collection",this::collection));
-            a.icon(path(250),"Android Apps","",()->openFolder("Android Apps",this::apps));
-            a.soft("Options",()->a.menu("Options",()->{
-                a.item("Android Apps",this::apps);
-                a.item("Downloads",()->system("android.intent.action.VIEW_DOWNLOADS"));
-            }),"Open");
-        });
+    private Applications manager() {
+        return new Applications(a,this::openSuite,this::browse,this::apps,
+                ()->system("android.intent.action.VIEW_DOWNLOADS"));
     }
-    private void openFolder(String title,Runnable open) {
-        Home.Page parent=a.page();
-        open.run();
-        a.screen.opening(parent,title);
-    }
-    private void games() {
-        a.menu("Games",()->{
-            suiteOptions();
-            game("Backgammon II","gammon","265 kB");
-            game("City Bloxx","bloxx","177 kB");
-            game("Snake III","snake","244 kB");
-        });
-    }
-    private void game(String title,String id,String size) {
-        a.icon("icons/"+title+".png",title,size,()->play(id));
-    }
+    private void applications() { manager().open(SuiteStore.ROOT); }
+    private void games() { manager().open(SuiteStore.GAMES); }
     private void play(String id) {
         a.launch(new Intent(a,org.retro.nokia.jme.JmeActivity.class).putExtra("app",id)
-                .putExtra("tones",profiles.applicationTones()));
+                .putExtra("tones",profiles.applicationTones())
+                .putExtra("vibrate",switch(a.prefs().getInt("suites.vibration",0)) {
+                    case 1 -> true;
+                    case 2 -> false;
+                    default -> profiles.vibrates();
+                }).putExtra("lights",a.prefs().getInt("suites.lights",0)==0));
     }
     private void openSuite(String name) {
         Home.Page parent=a.page();
+        if (parent!=null && parent.isSuiteFolder() && (name.equals("Backgammon II") ||
+                name.equals("City Bloxx") || name.equals("Snake III"))) {
+            a.screen.launching(parent,name,()->play(switch(name) {
+                case "Backgammon II" -> "gammon";
+                case "City Bloxx" -> "bloxx";
+                default -> "snake";
+            }));
+            return;
+        }
         switch(name) {
             case "Backgammon II" -> play("gammon");
             case "City Bloxx" -> play("bloxx");
             case "Snake III" -> play("snake");
             case "Calculator" -> org.calculator();
             case "Converter" -> new Converter(a).open();
-            case "Opera Mini" -> new OperaMini(a,this::browse).open();
+            case "Opera Mini" -> new OperaMini(a,url->SuiteAccess.network(a,name,()->browse(url))).open();
             case "Download!" -> new DownloadApp(a,()->system("android.intent.action.VIEW_DOWNLOADS"),
-                    ()->a.launch(new Intent(Intent.ACTION_VIEW,Uri.parse("market://apps"))),this::openSuite).open();
+                    ()->SuiteAccess.network(a,name,()->a.launch(new Intent(Intent.ACTION_VIEW,Uri.parse("market://apps")))),this::openSuite).open();
             default -> a.note("Application not available");
         }
-        if (parent!=null && parent.title.equals("Collection") && a.page()!=parent)
+        if (parent!=null && parent.isSuiteFolder() && a.page()!=parent)
             a.screen.opening(parent,name);
-    }
-    private void suiteOptions() {
-        a.icon(path(268),"Nokia.com","",()->browse("www.nokia.com"));
-        a.soft("Options",()->{
-            Home.Row row=a.page().rows.get(a.page().selected);
-            editor.options("Open",row.action,"Details",()->a.info(row.label,
-                    row.detail.isEmpty()?"www.nokia.com":"01-01-07\n"+row.detail));
-        },"Select");
-    }
-    private void collection() {
-        a.menu("Collection",()->{
-            suiteOptions();
-            for (String name:new String[]{"Converter","Download!","Opera Mini"}) {
-                String size=switch(name) {
-                    case "Converter" -> "87.0 kB";
-                    case "Download!" -> "387 kB";
-                    default -> "203 kB";
-                };
-                a.icon("icons/"+name+".png",name,size,()->openSuite(name));
-            }
-        });
     }
     private void web() { new WebMenu(a,this::browse).open(); }
 

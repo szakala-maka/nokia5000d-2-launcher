@@ -37,6 +37,7 @@ final class PhoneSettings {
         a.compact(title,()->{
             for (String value:new String[]{"On","Off"})
                 a.icon(null,value,"",()->{ a.save(key,value); a.back(); });
+            if (key.equals(STARTUP)) a.soft("Preview",a.menus.profiles::previewStartup,"Select");
         });
         a.page().selected=a.get(key,"On").equals("On")?0:1;
     }

@@ -14,7 +14,7 @@ interface Ui {
     void menu(String title, Runnable build);
     default void compact(String title, Runnable build) { menu(title,build); }
     default void options(Runnable build) { compact("Options",build); }
-    enum Layout { NORMAL, SONGS, NAMES, CARD, MESSAGES, CALLS, FOLDERS }
+    enum Layout { NORMAL, SONGS, NAMES, CARD, MESSAGES, CALLS, FOLDERS, SUITES, SUITE_LIST, SUITE_GRID }
     default void layout(Layout layout, String heading, Runnable call) {}
     default void directory(String query,java.util.function.IntPredicate handle,int selection) {}
     default void markable() {}

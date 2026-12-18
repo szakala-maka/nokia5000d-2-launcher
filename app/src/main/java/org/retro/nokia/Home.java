@@ -36,6 +36,9 @@ public final class Home extends Activity implements Ui {
         java.util.function.IntPredicate handle;
         String question, number, search;
         String right="Back";
+        boolean isSuiteFolder() {
+            return layout==Layout.SUITES || layout==Layout.SUITE_LIST || layout==Layout.SUITE_GRID;
+        }
         Page(String name) { title=name; }
         void close() { if (panel!=null) panel.close(); }
     }
@@ -432,7 +435,7 @@ public final class Home extends Activity implements Ui {
     private boolean handleKey(int k) {
         menus.profiles.stopStartup();
         if (screen.wake()) return true;
-        screen.finishOpening();
+        if (screen.skipOpening(k)) return true;
         Page p=page();
         if (p==null && guard.press(k)) return true;
         if (p!=null && p.main && k==KEYCODE_STAR && pendingDigit==null) { guard.lock(); return true; }

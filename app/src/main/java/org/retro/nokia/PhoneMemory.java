@@ -44,6 +44,7 @@ final class PhoneMemory {
         ui.icon("art/426.png", "Messaging", totals == null ? "..." : StorageTotals.size(totals.messaging), () -> {});
         ui.icon("art/414.png", "Applications", totals == null ? "..." : StorageTotals.size(totals.applications), () -> {});
         ui.icon("art/434.png", "Organiser", totals == null ? "..." : StorageTotals.size(totals.organiser), () -> {});
+        ui.icon("art/268.png","Bookmarks",totals==null?"...":StorageTotals.size(totals.bookmarks),()->{});
         ui.soft("", null, "");
     }
 }

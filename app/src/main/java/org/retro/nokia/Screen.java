@@ -64,7 +64,28 @@ final class Screen extends View {
     void opening(Page parent,String title) {
         openingPage=parent; openingTitle=title; openingTime=SystemClock.uptimeMillis(); invalidate();
     }
-    void finishOpening() { openingPage=null; }
+    private Runnable pendingLaunch;
+    void launching(Page parent,String title,Runnable start) {
+        opening(parent,title);
+        pendingLaunch=()->{
+            boolean visible=running && a.page()==parent && a.hasWindowFocus();
+            finishOpening();
+            if (visible) start.run();
+        };
+        postDelayed(pendingLaunch,560);
+    }
+    boolean skipOpening(int key) {
+        if (pendingLaunch==null) { finishOpening(); return false; }
+        if (key==KeyEvent.KEYCODE_SOFT_RIGHT || key==KeyEvent.KEYCODE_BACK) finishOpening();
+        else pendingLaunch.run();
+        return true;
+    }
+    void finishOpening() {
+        if (pendingLaunch!=null) removeCallbacks(pendingLaunch);
+        pendingLaunch=null;
+        if (openingPage!=null) invalidate();
+        openingPage=null;
+    }
     private final Runnable clear=()->{message="";invalidate();};
     private final Runnable tick=new Runnable() {
         public void run() {
@@ -90,7 +111,7 @@ final class Screen extends View {
         // force bilinear filtering on hardware accelerated bitmap draws.
         pixelArt.setFilterBitmap(false);
         setLayerType(LAYER_TYPE_SOFTWARE,null);
-        type=new MenuType(home);
+        type=new MenuType(home,home.font);
         setFocusableInTouchMode(true);
         setDefaultFocusHighlightEnabled(false);
         setBackgroundColor(BLACK);
@@ -107,6 +128,7 @@ final class Screen extends View {
         a.menus.enhancements.pause();
         AudioManager audio=a.getSystemService(AudioManager.class);
         if (audio!=null) audio.unregisterAudioDeviceCallback(accessories);
+        finishOpening();
         running=false; removeCallbacks(tick); removeCallbacks(idleSaver); wake();
     }
     void note(String s) { message=s; invalidate(); removeCallbacks(clear); postDelayed(clear,1900); }
@@ -252,7 +274,7 @@ final class Screen extends View {
             if (page!=null && page.panel instanceof CommsDial) page=null;
         }
         long elapsed=SystemClock.uptimeMillis()-openingTime;
-        if (elapsed>=560 || page==null || !page.title.equals(openingTitle)) openingPage=null;
+        if (pendingLaunch==null && (elapsed>=560 || page==null || !page.title.equals(openingTitle))) openingPage=null;
         if (openingPage!=null) page=openingPage;
         if (saverType!=null) {
             drawSaver(c);
@@ -270,10 +292,12 @@ final class Screen extends View {
                 status(c,false);
                 boolean choosing=overlay!=null && overlay.panel instanceof RecipientNumbers && page.title.equals("Send");
                 String title=choosing?"Names":page.panel!=null?page.panel.title():page.title;
-                if (page.main && columns(page)==3 && !labels() && !page.title.equals("Organise"))
+                if ((page.main && columns(page)==3 && !labels() && !page.title.equals("Organise")) ||
+                        page.layout==Ui.Layout.SUITE_GRID && !emptyNotice(page,page.rows.get(0)))
                     title=page.rows.get(page.selected).label;
+                if (openingPage!=null && elapsed>120) title=openingTitle;
                 type.draw(c,title,MenuType.TITLE,2,40,204,ink,Paint.Align.LEFT);
-                if (!choosing && !page.rows.isEmpty() && page.layout!=Ui.Layout.NAMES && page.layout!=Ui.Layout.CARD && !page.title.equals("Notes") && !emptyNotice(page.rows.get(0))) type.draw(c,page.number!=null?page.number:
+                if (openingPage==null && !choosing && !page.rows.isEmpty() && page.layout!=Ui.Layout.NAMES && page.layout!=Ui.Layout.CARD && !page.title.equals("Notes") && !emptyNotice(page,page.rows.get(0))) type.draw(c,page.number!=null?page.number:
                         page.rows.get(page.selected).number!=null?page.rows.get(page.selected).number:Integer.toString(page.selected+1),
                         MenuType.DETAIL,239,40,32,ink,Paint.Align.RIGHT);
                 if (page.panel!=null) {
@@ -286,13 +310,14 @@ final class Screen extends View {
                         else if (mode.equals("abc")) image(c,"art/mode-lower.png",96,2,26,18);
                         else type.draw(c,mode,MenuType.TIME,110,16,28,WHITE,Paint.Align.CENTER);
                     }
-                    type.draw(c,page.panel.counter(),page.panel instanceof CalendarForm || page.panel instanceof OrgCalendar?MenuType.DETAIL:MenuType.TITLE,239,40,68,ink,Paint.Align.RIGHT);
+                    type.draw(c,page.panel.counter(),page.panel instanceof CalendarForm || page.panel instanceof FolderName || page.panel instanceof OrgCalendar?MenuType.DETAIL:MenuType.TITLE,239,40,68,ink,Paint.Align.RIGHT);
                     c.save(); c.translate(0,TOP); c.clipRect(0,0,240,h-TOP-KEYS);
                     page.panel.draw(c,240,h-TOP-KEYS); c.restore();
-                } else if (!choosing) rows(c,page);
+                } else if (openingPage==null && !choosing) rows(c,page);
             }
             boolean handsetOptions=page!=null && (page.layout==Ui.Layout.CARD || page.layout==Ui.Layout.NAMES ||
                     page.layout==Ui.Layout.CALLS || page.layout==Ui.Layout.MESSAGES ||
+                    page.isSuiteFolder() || page.title.equals("Application downloads") || page.title.equals("Game downloads") ||
                     page.markable || page.title.equals("Data transfer") || page.panel instanceof OrgCalendar || page.panel instanceof CalendarDay || page.panel instanceof CalendarDay.Detail ||
                     page.panel instanceof MessageView || page.panel instanceof Comms.Composer);
             while (!layers.isEmpty()) {
@@ -309,15 +334,23 @@ final class Screen extends View {
                     c.save(); c.translate(0,TOP); c.clipRect(0,0,240,h-TOP-KEYS);
                     overlay.panel.draw(c,240,h-TOP-KEYS); c.restore();
                 } else image(c,popupPath(),0,y,240,h-KEYS-2-y);
-                if (contacts && overlay.rows.size()>count)
+                if (contacts && overlay.rows.size()>count) {
+                    c.save();
+                    if (page.isSuiteFolder()) c.translate(-1,0);
                     scroll(c,y+pad,count*rh,overlay.selected,overlay.rows.size());
+                    c.restore();
+                }
                 if (overlay.question!=null)
                     type.draw(c,overlay.question,MenuType.ROW,10,y+29,220,BLACK,Paint.Align.LEFT);
                 else for (int i=overlay.first,j=0;j<count;i++,j++) {
                     int top=y+pad+j*rh;
-                    if (i==overlay.selected) image(c,dir+"bar.png",3,top,220,rh);
+                    boolean disabled=overlay.rows.get(i).dimmed;
+                    if (i==overlay.selected) {
+                        if (disabled) image(c,"art/suite-disabled.png",3,top,220,rh);
+                        else image(c,dir+"bar.png",3,top,220,rh);
+                    }
                     type.draw(c,overlay.rows.get(i).label,MenuType.ROW,5,top+(contacts?23:24),218,
-                            overlay.rows.get(i).dimmed?0xff636563:i==overlay.selected && ink!=BLACK?WHITE:ink,Paint.Align.LEFT);
+                            disabled?(i==overlay.selected?0xff00194d:0xff848284):i==overlay.selected && ink!=BLACK?WHITE:ink,Paint.Align.LEFT);
                 }
                 page=overlay;
             }
@@ -334,11 +367,13 @@ final class Screen extends View {
                 if (row.center!=null) keys[1]=row.center;
                 else if (row.icon==null && row.action!=null) keys[1]="Select";
             }
+            if (page!=null && page.isSuiteFolder() && !page.rows.isEmpty() && page.rows.get(page.selected).center!=null)
+                keys[1]=page.rows.get(page.selected).center;
             if (page!=null && page.markable)
                 keys[1]=page.rows.get(page.selected).icon.equals("art/227.png")?"Unmark":"Mark";
             if (page==null && a.guard.visible()) keys=a.guard.draw(c,h);
             if (page==null) image(c,"art/808.png",0,h-KEYS,240,KEYS);
-            for (int i=0;i<3 && (!full || overlay!=null);i++) {
+            for (int i=0;i<3 && openingPage==null && (!full || overlay!=null);i++) {
                 int x=i*80,y=h-KEYS;
                 image(c,"art/"+(817+i)+".png",x,y,80,KEYS);
                 // Zones 0x91, 0xaa and 0xbd have a two-pixel inset and a taller centre.
@@ -348,17 +383,19 @@ final class Screen extends View {
                 type.draw(c,keys[i],i==1?MenuType.CENTRE:MenuType.TITLE,at,h-(i==1?4:3),i==1 && keys[i].length()>7?112:76,keyColor,align);
             }
             if (openingPage!=null) {
-                rect(c,0,0,240,h,0x77000000);
-                // 0xa14 has a 236 x 114 panel with a 220 x 102 interior.
-                boolean suite=openingPage.title.equals("Collection");
-                int top=h-(suite?157:144);
-                popup(c,top,suite?129:114);
-                if (suite) {
-                    type.draw(c,"Opening",MenuType.ROW,10,top+28,220,BLACK,Paint.Align.LEFT);
-                    type.draw(c,openingTitle,MenuType.ROW,10,top+56,220,BLACK,Paint.Align.LEFT);
-                } else label(c,"Opening "+openingTitle,10,top+25,19,true,BLACK,220,false);
+                rect(c,0,0,240,h,0x88000000);
+                int top=h-157;
+                popup(c,top,129);
+                String first="Opening",second=openingTitle;
+                int space=second.indexOf(' ');
+                if (space>0 && type.measure(first+" "+second.substring(0,space),MenuType.ROW)<=160) {
+                    first+=" "+second.substring(0,space);
+                    second=second.substring(space+1);
+                }
+                type.draw(c,first,MenuType.ROW,10,top+28,220,BLACK,Paint.Align.LEFT);
+                type.draw(c,second,MenuType.ROW,10,top+56,220,BLACK,Paint.Align.LEFT);
                 int frame=(int)(elapsed/26)%23;
-                image(c,"art/701"+(frame==0?"":"-"+frame)+".png",10,top+(suite?98:84),220,24);
+                image(c,"art/701"+(frame==0?"":"-"+frame)+".png",10,top+98,220,24);
                 postInvalidateDelayed(26);
             }
             if (!message.isEmpty()) {
@@ -461,14 +498,14 @@ final class Screen extends View {
         }
     }
     private boolean labels() { return !a.get("view","").equals("Grid"); }
-    int columns(Page page) { return page.main && !a.get("view","Grid with labels").equals("List")?3:1; }
+    int columns(Page page) { return page.layout==Ui.Layout.SUITE_GRID || (page.main && !a.get("view","Grid with labels").equals("List"))?3:1; }
     private void rows(Canvas c,Page page) {
         boolean names=page.layout==Ui.Layout.NAMES, card=page.layout==Ui.Layout.CARD;
         boolean messages=page.layout==Ui.Layout.MESSAGES, calls=page.layout==Ui.Layout.CALLS;
         int start=card?119:LIST_TOP;
         int span=h-KEYS-2-start;
         boolean view=names && page.compact;
-        if (names && page.search!=null) {
+        if ((names || page.isSuiteFolder()) && page.search!=null) {
             span-=40;
             image(c,"art/pencil.png",64,0,30,22);
             image(c,"art/names-abc.png",96,2,29,18);
@@ -483,12 +520,11 @@ final class Screen extends View {
             image(c,"art/220.png",173,52,46,58);
         }
         int n=page.rows.size(),cols=columns(page);
-        boolean labelled=cols==3 && labels();
-        boolean profiles=page.compact || page.title.equals("Profiles");
-        boolean folders=switch(page.title) {
-            case "Applications","Gallery","Games","Collection" -> true;
-            default -> false;
-        };
+        boolean suiteList=page.layout==Ui.Layout.SUITE_LIST;
+        boolean suiteGrid=page.layout==Ui.Layout.SUITE_GRID;
+        boolean labelled=cols==3 && !suiteGrid && labels();
+        boolean profiles=suiteList || page.compact || page.title.equals("Profiles");
+        boolean folders=page.layout==Ui.Layout.SUITES || page.title.equals("Gallery");
         boolean large=switch(page.title) {
             case "Display settings","Date and time","Change format","Date","Time","Font size","Settings","Web","Messaging","Contacts","All calls","Media","Organiser","Go to","Organise" -> true;
             case "Display","General","Security","Configuration sett." -> true;
@@ -508,12 +544,22 @@ final class Screen extends View {
             if (row.dimmed) color=selected?0xff00194d:0xff636563;
             else if (row.action==null) color=ink==BLACK?0x6f000000:0xff666666;
             if (selected && page.moving) color=BLACK;
+            if (page.isSuiteFolder() && emptyNotice(page,row)) {
+                type.draw(c,row.label,MenuType.ROW,112,top+23,224,ink,Paint.Align.CENTER);
+                continue;
+            }
             if (cols==3) {
                 // 0x1281 / 0x13cf. Three 74-pixel cells leave two one-pixel gutters.
                 int x=i%3*74;
                 int y=top+(rh-(labelled?81:61))/2;
                 if (selected && page.moving) rect(c,x,y,x+74,y+(labelled?81:61),0x80ffffff);
                 else if (selected) image(c,dir+"grid.png",x,y,74,labelled?81:61);
+                if (suiteGrid) {
+                    if (row.icon.startsWith("icons/")) image(c,row.icon,x+7,y,60,60);
+                    else image(c,row.icon,x+15,y+9,43,43);
+                    if (row.checked!=null) image(c,"art/227.png",x+50,y+2,24,24);
+                    continue;
+                }
                 if (row.label.equals("Net monitor")) image(c,row.icon,x+15,y+9,43,43);
                 else image(c,row.icon,x,y,74,61);
                 if (labelled) type.draw(c,row.label.equals("Applications")?"Apps.":row.label,
@@ -528,7 +574,7 @@ final class Screen extends View {
                 type.draw(c,row.label,MenuType.ROW,names?120:112,top+23,names?240:224,ink,Paint.Align.CENTER);
                 continue;
             }
-            if (emptyNotice(row) && n==1) {
+            if (emptyNotice(page,row) && n==1) {
                 type.draw(c,row.label,MenuType.ROW,112,top+23,220,ink,Paint.Align.CENTER);
                 continue;
             }
@@ -555,7 +601,12 @@ final class Screen extends View {
                 }
                 continue;
             }
-            if (profiles) { // 0x130f
+            if (suiteList) {
+                if (row.icon.startsWith("icons/")) image(c,row.icon,2,top+5,24,24);
+                else if (row.icon.equals("art/268.png")) image(c,"art/267.png",2,top+5,24,24);
+                type.draw(c,row.label,MenuType.ROW,28,top+23,row.checked!=null?170:194,color,Paint.Align.LEFT);
+                if (row.checked!=null) image(c,"art/227.png",200,top+5,24,24);
+            } else if (profiles) { // 0x130f
                 boolean transferIcon=page.markable || page.title.equals("Application types") ||
                         page.title.equals("Phone switch") || page.title.equals("Data transfer") ||
                         page.title.equals("Paired devices") || page.title.equals("New note");
@@ -567,8 +618,9 @@ final class Screen extends View {
             } else if (folders) { // 0x17e3
                 boolean suite=row.icon!=null && row.icon.startsWith("icons/");
                 if (suite) image(c,row.icon,6,top+4,48,48);
-                else image(c,row.icon,8,top+7,43,43);
-                type.draw(c,row.label,MenuType.ROW,60,top+24,suite?148:162,color,Paint.Align.LEFT);
+                else image(c,row.icon,8,top+(page.isSuiteFolder()?6:7),43,43);
+                if (row.checked!=null) image(c,"art/227.png",200,top+3,24,24);
+                type.draw(c,row.label,MenuType.ROW,60,top+24,row.checked!=null?139:suite?148:162,color,Paint.Align.LEFT);
                 if (suite) type.draw(c,"01-01-07",MenuType.DETAIL,60,top+50,92,color,Paint.Align.LEFT);
                 type.draw(c,row.detail,MenuType.DETAIL,222,top+50,164,color,Paint.Align.RIGHT);
             } else if (large || page.layout==Ui.Layout.FOLDERS) {
@@ -590,15 +642,16 @@ final class Screen extends View {
                 if (!row.detail.isEmpty()) label(c,row.detail,left,top+43,14,false,color,LIST_WIDTH-left,false);
             }
         }
-        if (!fullNames && (total>1 || ((page.compact || messages || calls || page.layout==Ui.Layout.FOLDERS) && total==1))) {
+        if (!fullNames && (total>1 || (page.isSuiteFolder() && total==1) || ((page.compact || messages || calls || page.layout==Ui.Layout.FOLDERS) && total==1))) {
             // Even with three visible rows, the firmware reserves a fourth grid step.
-            int steps=cols==3?Math.max(4,total):total;
+            int steps=cols==3 && !suiteGrid?Math.max(4,total):total;
             scroll(c,start,span,line,steps);
         }
     }
 
-    private static boolean emptyNotice(Row row) {
-        return row.icon==null && (row.label.equals("(no notes)") || row.label.equals("(no certificates)"));
+    private static boolean emptyNotice(Page page,Row row) {
+        return row.icon==null && (row.label.equals("(no notes)") || row.label.equals("(no certificates)") ||
+                page.isSuiteFolder() && (row.label.equals("(no matches)") || row.label.equals("(empty)")));
     }
 
     private void scroll(Canvas c,int start,int span,int line,int steps) {

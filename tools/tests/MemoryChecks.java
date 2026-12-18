@@ -17,7 +17,9 @@ public final class MemoryChecks {
     private static void preferences() {
         StorageTotals totals = new StorageTotals();
         totals.readPreferences(Map.of("comms.drafts", "[]", "comms.saved", "[]", "org.watch.saved", "[]"));
-        check(totals.messaging == 0 && totals.organiser == 0);
+        check(totals.messaging == 0 && totals.organiser == 0 && totals.bookmarks == 0);
+        totals.readPreferences(Map.of("bookmarks", "abc", "bookmarks.folders", "\u20ac", "bookmarks.folder.1", "de"));
+        check(totals.bookmarks == 8);
         totals.readPreferences(Map.of(
                 "comms.drafts", "[\"a\"]", "comms.saved", "[\"\u00e9\"]",
                 "org.NOTE", "[1]", "org.TASK", "[2]", "org.day.2026-01-01", "[3]",

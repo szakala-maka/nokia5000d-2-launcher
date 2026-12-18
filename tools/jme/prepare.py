@@ -177,6 +177,7 @@ def build():
         work = Path(tmp)
         classes = work / 'classes'
         subprocess.run(['javac', '--release', '17', '-encoding', 'UTF-8', '-classpath', ANDROID,
+                        '-sourcepath', ROOT / 'app/src/main/java',
                         '-d', classes, *sorted(SOURCES.rglob('*.java'))], check=True)
         library = work / 'runtime.jar'
         runtime = []
