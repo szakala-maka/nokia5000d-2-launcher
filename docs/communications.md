@@ -63,14 +63,46 @@ The virtual Android modem checks covered incoming calls, answer by digit, silenc
 
 ## Text messages
 
-* Press Left on standby or choose **Messaging → Create message → Message**. Enter a number or use Add for contacts. Press Down to write. Repeated presses on 2–9 cycle letters. Use * for symbols and # to change input mode. Hold Clear to clear a field.
+* Press Left on standby or choose **Messaging → Create message → Message**. Type a name and choose Match, or hold the digits for a number and press Down to write. Repeated presses on 2–9 cycle letters. Use * for symbols and # to change input mode. Hold Clear to clear a field.
 * Use Options for templates, preview, contact details and drafts. In the text field, Mark text starts a selection. Move the cursor to extend it. Centre copies the selection, and Options offers Cut marked. Paste uses the editor's temporary buffer. Save a draft before leaving Home. Drafts are private to the launcher. New texts allow 1,000 characters, and the editor preserves longer imported messages up to 4,000. The counter shows remaining characters and estimated SMS segments.
 * Centre on the text field asks for confirmation when Nokia 5000 is the SMS default. Android needs a default SMS SIM. Multiple segments may incur multiple charges. Submission and Sent items do not guarantee delivery. Check Outbox for failures before retrying.
 * Reading an incoming SMS marks it read when the launcher is the default SMS app. The message menu offers Reply, Forward and confirmed individual deletion for unlocked Inbox and Sent items. Text notifications omit sender and message content. Quick replies require review.
 
-## Comparisons
+### Recipient matching and smileys in 0.18.0
 
-The left side shows the 03.50 EJ firmware on the Windows workbench. The right shows the Android emulator. Time, operator, date visibility and input differ. The Android recipient field starts in number mode. E-mail uses Android. The insertion strip is visual reference for unsupported MMS features. The call screen uses Nokia artwork and Android Telecom states. It has no matching live network capture from the firmware.
+* To write to a contact, press Left on standby. In **To**, type the start of the displayed name with the keypad. Centre now says **Match**. A single contact with one number fills the address and puts the cursor in Text. Multiple numbers open a filtered Names list. Press Select, choose a number and press Select again. A miss shows Names without a filter.
+* For a phone number, **hold each digit** or press **# three times** from Abc to reach 123. You can also hold # and choose Number mode. Press **Down** to go straight to Text. Centre on a typed number opens Names, as in the firmware.
+* Press Up from Text to highlight the recipient. Clear removes the whole highlighted entry. Typing replaces it. The displayed semicolon and brackets are formatting. The SMS destination is the number alone. Only one recipient is supported.
+* From Names, choose **Options > Send message > Message**. Select the mobile or home number if the contact has both. To copy a name or number into the body, use **Options > Insert contact detail** in Text.
+* In Text, press **\*** for symbols. Press it again for smileys. Navigate with the D-pad or 2, 4, 6 and 8. Centre or 5 inserts the selection. The sixteen faces use three-character sequences such as `:-)`. Clear deletes one character, so a face becomes ordinary text as you edit it. SMS length and billing use the underlying text.
+
+The 03.50 EJ images on the left and the Android captures on the right use fictional contacts. The Android phonebook includes one extra record. Caret phase, status icons, font rasterisation and colour conversion can differ. The guest showed no visible response to Add in an empty field. Android opens Names from Add and requests contact access there if needed. No contact permission is needed to type a number and press Down. Flash and Audio message show availability notices.
+
+| Action | Firmware and Android |
+| --- | --- |
+| New message | ![Empty To](screens/sms-new.png) |
+| Enter Ad | ![Typed prefix](screens/sms-ad.png) |
+| Match | ![Resolved contact](screens/sms-match.png) |
+| Select recipient | ![Selected label](screens/sms-up.png) |
+| No matching name | ![Names](screens/sms-miss.png) |
+| Hold # | ![Mode menu](screens/sms-heldhash.png) |
+| Number mode | ![Digits](screens/sms-numdigits.png) |
+| Contact with two numbers | ![Filtered picker](screens/sms-mamat.png) |
+| Mobile | ![First number](screens/sms-pick.png) |
+| Home | ![Second number](screens/sms-pickhome.png) |
+| Use home number | ![Resolved home number](screens/sms-homechosen.png) |
+| Send from Names | ![Send menu](screens/sms-viaNames.png) |
+| Choose Home from Names | ![Number choice](screens/sms-home.png) |
+| Start writing | ![Composer from Names](screens/sms-resolved.png) |
+| Symbols | ![Symbols](screens/sms-syma.png) |
+| Smileys | ![Smileys](screens/sms-smilea.png) |
+| Insert face | ![Three characters](screens/sms-insert01.png) |
+
+See [offline replays](firmware.md#offline-recipient-and-symbol-captures). For Android, use the isolated Nokia5000Preview AVD with read access to two fictional contacts, Ad Tggm (mobile 555) and Mat Ad (mobile 5550, home 5551), sorted given name first. Leave Phone and SMS roles with the stock apps. Run `python tools/recipient_smoke.py emulator-5570`, then `python tools/compare_recipient.py`. The latter outputs 17 comparisons and reports per-channel errors for the selected regions. Neither test sends an SMS.
+
+## Earlier comparisons
+
+The left side shows the 03.50 EJ firmware on the Windows workbench. The right shows the Android emulator. Time, operator, date visibility and input differ. These older images show number mode. Version 0.18.0 starts in Abc. E-mail uses Android. The insertion strip is visual reference for unsupported MMS features. The call screen uses Nokia artwork and Android Telecom states. It has no matching live network capture from the firmware.
 
 ![Standby number](screens/compare-comm-dial.png)
 ![Long number](screens/compare-comm-long.png)
@@ -127,7 +159,7 @@ The next pairs compare 03.50 EJ on the left with Android on the right. The origi
 
 **Call history** opens from the green key on standby when there is no ongoing call, or via Log > All calls. Centre requests a call with confirmation for callable numbers. Choose Options > View to see the number. Back returns to the highlighted option. Delete opens Android call history for review. The launcher does not write the call log.
 
-The [offline guest](firmware.md#offline-inbox-drafts-and-log) is on the left. The signed Android build is on the right. All records are fictional. The guest message had a recipient and no sender. Android uses the sender or a permitted contact name where available. The guest Log records had no timestamps. The date format, sender headings, SMS size estimates and unread missed-call count on Android are adaptations. Numeric recipient entry, available Android actions and list lengths also differ.
+The [offline guest](firmware.md#offline-inbox-drafts-and-log) is on the left. The signed Android build is on the right. All records are fictional. The guest message had a recipient and no sender. Android uses the sender or a permitted contact name where available. The guest Log records had no timestamps. The date format, sender headings, SMS size estimates and unread missed-call count on Android are adaptations. This earlier version starts in number mode. Available Android actions and list lengths also differ.
 
 | Screen | Firmware and Android |
 | --- | --- |

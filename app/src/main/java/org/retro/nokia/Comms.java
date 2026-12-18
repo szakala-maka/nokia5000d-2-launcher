@@ -298,6 +298,22 @@ final class Comms {
     void inbox() { browser.messages(false); }
     void compose() { write(""); }
     void compose(String number,String body) { new Message("",number,body).open(); }
+    void fromContact(ContactActions.Contact contact,boolean allNumbers) {
+        ui.compact("Send",()->{
+            ui.icon("art/589.png","Message","",()->{
+                Consumer<String> open=number->{
+                    ui.back();
+                    Message message=new Message("",number,"");
+                    message.person=contact.name;
+                    message.open();
+                };
+                if (allNumbers) browser.contactNumber(contact,open);
+                else open.accept(CommsDial.normalize(contact.number));
+            });
+            ui.icon("art/448.png","Flash message","",()->ui.info("Flash message","Class 0 delivery is unavailable on Android."));
+            ui.icon("art/450.png","Audio message","",()->ui.info("Audio message","Audio requires MMS. Use Voice recorder in Media to save a recording."));
+        });
+    }
 
     private void create() {
         ui.compact("Create message",()->{
@@ -340,11 +356,13 @@ final class Comms {
     interface Composer extends Ui.Panel {
         void clearField();
         boolean type(int c);
+        default boolean acceptsHold(int key) { return false; }
+        default void hold(int key) {}
     }
 
     private final class Message {
         String id;
-        String to, body;
+        String to, body, person="";
 
         Message(String id, String to, String body) {
             this.id = id;
@@ -362,24 +380,66 @@ final class Comms {
         final class Editor extends NokiaForm implements Composer {
             int focus=to.isEmpty()?0:1, item=2;
             final String[] items={"Video clip","Camera","Image","Sound clip","Calendar note"};
-            final HandsetText recipient=new HandsetText((Home)Comms.this.ui,"To",to,InputType.TYPE_CLASS_PHONE,v->{},null);
+            final HandsetText recipient=new HandsetText((Home)Comms.this.ui,"To",to,InputType.TYPE_CLASS_TEXT,v->{},null);
             final HandsetText text=new HandsetText((Home)Comms.this.ui,"Text",body,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE,v->{},null);
             String copied="";
-            boolean saved;
+            boolean saved, touched, selected;
+            int edge;
+            final boolean fromContact=!person.isEmpty();
             Editor() {
                 super(Comms.this.ui,"New text message");
-                text.language(ui.prefs().getString("sms.language","English"));
+                String language=ui.prefs().getString("sms.language","English");
+                text.language(language);
+                recipient.language(language);
             }
             HandsetText field() { return focus==0?recipient:text; }
-            public void clearField() { if (focus!=2) { field().clear(); sync(); } }
-            public boolean type(int c) { return focus==1 && text.type(c); }
+            private void clearRecipient() {
+                person="";
+                selected=false;
+                edge=0;
+                recipient.clear();
+                touched=true;
+            }
+            public void clearField() {
+                if (focus==0) clearRecipient();
+                else if (focus==1) text.clear();
+                sync();
+            }
+            public boolean type(int c) {
+                if (focus==2 || c<32) return false;
+                if (focus==0 && (selected || !person.isEmpty())) clearRecipient();
+                boolean used=field().type(c);
+                sync();
+                return used;
+            }
+            public boolean acceptsHold(int k) {
+                return focus!=2 && !(focus==1 && text.marking()) && (k==KEYCODE_POUND || (k>=KEYCODE_0 && k<=KEYCODE_9));
+            }
+            public void hold(int key) {
+                if (key==KEYCODE_POUND) {
+                    if (field().modeName().equals("123")) field().numberMode(false);
+                    else ui.options(()->{
+                        option("Number mode",()->field().numberMode(true));
+                        option("Writing language",this::pickLanguage);
+                    });
+                } else {
+                    if (focus==0 && (selected || !person.isEmpty())) clearRecipient();
+                    field().heldDigit(key-KEYCODE_0);
+                    sync();
+                }
+            }
             void sync() {
-                if (!to.equals(recipient.value()) || !body.equals(text.value())) saved=false;
+                if (!to.equals(recipient.value()) || !body.equals(text.value())) {
+                    saved=false;
+                    touched=true;
+                }
                 to=recipient.value();
                 body=text.value();
             }
             public void close() { recipient.close(); text.close(); }
-            public String inputMode() { return focus==0?"123":text.modeName(); }
+            public String inputMode() {
+                return focus==0 && (selected || !person.isEmpty())?recipient.baseMode():field().modeName();
+            }
             public String counter() {
                 String s=text.value();
                 int parts=s.isEmpty()?1:android.telephony.SmsMessage.calculateLength(s,false)[0];
@@ -387,13 +447,30 @@ final class Comms {
             }
             public String[] keys() {
                 if (focus==1 && text.marking()) return new String[]{"Options","Copy","Unmark"};
-                return new String[]{"Options",focus==0?(recipient.value().isEmpty()?"Add":"OK"):focus==1?"Send":"Insert",
-                        focus==2?"Back":field().value().isEmpty()?(saved?"Close":to.isEmpty() && body.isEmpty()?"Exit":"Back"):"Clear"};
+                String right=!field().value().isEmpty() && focus!=2?"Clear":
+                        (fromContact && !touched)?"Back":saved || touched || !to.isEmpty() || !body.isEmpty()?"Close":"Exit";
+                String centre=focus==0?(recipient.value().isEmpty() || !person.isEmpty()?"Add":"Match"):
+                        focus==1?"Send":"Insert";
+                return new String[]{"Options",centre,right};
+            }
+            private void drawRecipient(android.graphics.Canvas c) {
+                if (!selected && person.isEmpty()) {
+                    recipient.inline(c,35,38,fieldColor(focus==0),focus==0);
+                    return;
+                }
+                String label=SmsRecipient.label(person,recipient.value());
+                int width=Math.min(213,((Home)ui).screen.type.measure(label,MenuType.ROW));
+                if (selected) box(c,6,40,7+width,68,0xff6bcfff);
+                else if (focus==0) {
+                    int x=edge<0?6:6+width;
+                    box(c,x,40,x+1,67,fieldColor(true));
+                }
+                ui.lcd(c,label,MenuType.ROW,7,63,212,fieldColor(focus==0),android.graphics.Paint.Align.LEFT);
             }
             void render(android.graphics.Canvas c) {
                 ui.lcd(c,"To:",MenuType.DETAIL,4,27,220,ui.ink(),android.graphics.Paint.Align.LEFT);
                 fieldBackground(c,35,38,focus==0);
-                recipient.inline(c,35,38,fieldColor(focus==0),focus==0);
+                drawRecipient(c);
                 ui.lcd(c,"Text:",MenuType.DETAIL,4,98,220,ui.ink(),android.graphics.Paint.Align.LEFT);
                 fieldBackground(c,106,h-162,focus==1);
                 text.inline(c,106,h-162,fieldColor(focus==1),focus==1);
@@ -414,7 +491,16 @@ final class Comms {
             }
             private void option(String label,Runnable action) { ui.item(label,()->{ui.back();action.run();}); }
             private void chooseNumber() {
-                browser.names("",v->{recipient.replace(CommsDial.normalize(v));focus=1;sync();});
+                String query=focus==0 && person.isEmpty()?recipient.value().trim():"";
+                browser.matchRecipient(query,false,(name,value)->{
+                    person=name;
+                    recipient.numberMode(false);
+                    recipient.replace(value);
+                    selected=false;
+                    focus=1;
+                    sync();
+                    ui.repaint();
+                });
             }
             private void pickLanguage() {
                 ui.compact("Writing language",()->{
@@ -424,7 +510,7 @@ final class Comms {
                             case "Ukrainian" -> "\u0423\u043a\u0440\u0430\u0457\u043d\u0441\u044c\u043a\u0430";
                             default -> name;
                         };
-                        option(label,()->{text.language(name);ui.prefs().edit().putString("sms.language",name).apply();});
+                        option(label,()->{text.language(name);recipient.language(name);ui.prefs().edit().putString("sms.language",name).apply();});
                     }
                 });
             }
@@ -439,7 +525,7 @@ final class Comms {
             }
             private void leave() {
                 sync();
-                if (saved || (to.isEmpty() && body.isEmpty())) ui.back();
+                if (saved || body.isEmpty() && (to.isEmpty() || Comms.smsNumber(to))) ui.back();
                 else ui.confirm("Discard changes?",ui::back);
             }
             private void saveMenu() {
@@ -467,20 +553,29 @@ final class Comms {
                         return;
                     }
                     option("Send",Message.this::send);
-                    ui.item("Preview",()->ui.panel(new MessageView(ui,"Preview","","",body,"Send",
+                    if (!body.isEmpty()) ui.item("Preview",()->ui.panel(new MessageView(ui,"Preview","","",body,"Send",
                             ()->{ui.back();ui.back();Message.this.send();},null,null)));
                     if (focus!=2) option("Insert",()->templates(t->{focus=1;text.appendText(t);sync();}));
                     option("Add recipient",this::chooseNumber);
                     option("Add subject",()->ui.info("Add subject","A subject requires multimedia messaging."));
-                    if (focus!=2) option("Clear field",()->{field().clear();sync();});
+                    if (focus!=2) option("Clear field",this::clearField);
                     if (focus==1) {
-                        option("Insert contact detail",()->browser.names("",v->{text.appendText(v);sync();}));
+                        option("Insert contact detail",()->browser.matchRecipient("",true,(name,value)->{text.appendText(value);sync();}));
                         option("Insert symbol",text::symbols);
                         if (!copied.isEmpty()) option("Paste",()->{text.appendText(copied);sync();});
                         option("Mark text",text::startMark);
                         option("Mark all",text::markAll);
                     }
-                    if (focus==0) option("Insert character",recipient::symbols);
+                    if (focus==0) {
+                        option("Insert character",()->{
+                            if (selected || !person.isEmpty()) clearRecipient();
+                            recipient.symbols();
+                        });
+                        if (!to.isEmpty()) {
+                            option("Mark text",()->selected=true);
+                            option("Mark all",()->selected=true);
+                        }
+                    }
                     if (focus!=2) option("Writing language",this::pickLanguage);
                     if (focus==1) option("Prediction options",()->ui.info("Prediction options","Multi-tap input only."));
                     option("Change to multim.",()->ui.info("Multimedia message","MMS content is unavailable."));
@@ -498,6 +593,8 @@ final class Comms {
                 else if (k==KEYCODE_DPAD_DOWN || k==KEYCODE_DPAD_UP) {
                     close();
                     focus=Math.floorMod(focus+(k==KEYCODE_DPAD_DOWN?1:-1),3);
+                    selected=focus==0 && !recipient.value().isEmpty();
+                    edge=0;
                 } else if (k==KEYCODE_CALL) send();
                 else if (focus==2) {
                     if (exit(k)) focus=1;
@@ -505,13 +602,35 @@ final class Comms {
                     else if (accept(k)) ui.info(items[item],"Attachments require MMS. This editor supports SMS text only.");
                 } else if (accept(k)) {
                     if (focus==1) send();
-                    else if (to.isEmpty()) chooseNumber();
-                    else focus=1;
+                    else chooseNumber();
                 } else if (exit(k) && field().value().isEmpty()) {
                     leave();
                 } else {
-                    if(focus==0 && k==KEYCODE_STAR) k=KEYCODE_PLUS;
-                    if(focus==0 && k==KEYCODE_POUND) return true;
+                    if (focus==0) {
+                        if ((selected || !person.isEmpty()) && k==KEYCODE_POUND) {
+                            recipient.key(k);
+                            return true;
+                        }
+                        if (selected || !person.isEmpty()) {
+                            if (k==KEYCODE_DPAD_LEFT || k==KEYCODE_DPAD_RIGHT) {
+                                int dir=k==KEYCODE_DPAD_LEFT?-1:1;
+                                if (selected) {
+                                    selected=false;
+                                    edge=dir;
+                                    if (dir<0) recipient.atStart();
+                                } else if (dir==-edge) selected=true;
+                                return true;
+                            }
+                            if (exit(k) || k==KEYCODE_DEL) {
+                                if (selected || edge>=0) clearField();
+                                return true;
+                            }
+                            if (k>=KEYCODE_0 && k<=KEYCODE_9 || k==KEYCODE_PLUS || k==KEYCODE_STAR)
+                                clearRecipient();
+                            else return false;
+                        }
+                        if (k==KEYCODE_STAR && recipient.modeName().equals("123")) k=KEYCODE_PLUS;
+                    }
                     if(!field().key(k)) return false;
                     sync();
                 }
@@ -520,7 +639,13 @@ final class Comms {
         }
 
         void send() {
-            if (!smsNumber(to)) { form.focus=0; ui.note("Enter a number"); return; }
+            form.sync();
+            if (!smsNumber(to)) {
+                form.focus=0;
+                if (to.trim().isEmpty()) ui.note("Enter a number");
+                else form.chooseNumber();
+                return;
+            }
             if (body.trim().isEmpty()) { form.focus=1; ui.note("Enter text"); return; }
             if (body.length() > MAX_TEXT) { ui.note("Maximum " + MAX_TEXT + " characters"); return; }
             HandsetRoles.send(ui,to,body,()->{

@@ -15,6 +15,7 @@ final class HistoryQuery<T> {
     private int skip;
     private final String term, digits;
     boolean more;
+    String initialSearch;
 
     final boolean prefixOnly;
     HistoryQuery(int page,String search) { this(page,search,false); }

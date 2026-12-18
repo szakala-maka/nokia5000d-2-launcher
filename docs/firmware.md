@@ -65,6 +65,22 @@ Drafts uses only the keypad. Inbox intercepts the single 0xAA02 storage request 
 
 Log feeds three fictional, undated entries through the guest database routine at 0x018973B3. A hook at 0x0189749C selects dialled, missed and received types. The guest draws the rows, options and number page and handles the keys. Timestamps, duration and normal network ordering remain unverified. See the [side-by-side comparisons](communications.md#inbox-saved-messages-and-log-in-0170).
 
+## Offline recipient and symbol captures
+
+Use the same 03.50 EJ files and Python environment. These runs use the guest keyboard and fictional contact records. The symbol tool also reads the symbol and smiley strings from guest RAM.
+
+```powershell
+python tools/rm362/recipient_lcd.py
+python tools/rm362/source_lcd.py
+python tools/rm362/source_lcd.py --names
+python tools/rm362/glyph_lcd.py
+python tools/sms_symbols.py
+```
+
+The first replay saves two contacts and exercises Match, unmatched prefixes, replacement, held digits and the number picker. Its captures are under `build/recipient18/replay`. The next two runs capture Add and Send from Names under `build/source18`. The guest did not show a new menu on Add, even after 300 further timer events.
+
+The symbol replay under `build/glyph18` reconstructs 41 symbols and 16 three-character smileys. Guest codes 0xF700 and 0xF706 insert a space and a line feed. The extractor combines captures with the cursor in different cells to recover the foregrounds and crops the input-mode indicators. See the [editor comparisons](communications.md#recipient-matching-and-smileys-in-0180).
+
 ## What executes
 
 The A2 loader applies the DCT4 word transform, pins both MCU builds by SHA-256 and starts execution at the big-endian ARM branch at `0x01000100` targeting `0x01080000`. Guest code initializes hardware, sets up vectors, issues flash commands, starts tasks and sends pixels through the LCD ports. Flash writes are discarded on each cold boot. There is no phone connection or firmware flashing.

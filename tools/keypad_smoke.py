@@ -61,7 +61,11 @@ assert same_editor(typed,shot('key-deleted')), 'Symbol insert and Clear failed'
 press('DPAD_UP','DPAD_DOWN')
 assert same_editor(typed,shot('key-restored')), 'Switching fields changed editor text'
 press('BACK','BACK')
-assert same_editor(editor,shot('key-erased'))
+# Exit changes to Close after typing in the guest. Compare the cleared fields.
+erased=shot('key-erased')
+def fields(pic):
+    return pic.crop((0,0,pic.width,round(292*pic.width/240)))
+assert same_editor(fields(editor),fields(erased))
 press('BACK','ENTER',7,2)
 shot('key-calendar')
 press('BACK',1)

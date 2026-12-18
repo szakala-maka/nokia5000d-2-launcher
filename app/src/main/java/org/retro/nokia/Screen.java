@@ -265,11 +265,12 @@ final class Screen extends View {
                 if (background.isEmpty() || load(background)==null) background=dir+(page.main?"menu":"list")+".png";
                 image(c,background,0,0,240,h);
                 status(c,false);
-                String title=page.panel!=null?page.panel.title():page.title;
+                boolean choosing=overlay!=null && overlay.panel instanceof RecipientNumbers && page.title.equals("Send");
+                String title=choosing?"Names":page.panel!=null?page.panel.title():page.title;
                 if (page.main && columns(page)==3 && !labels() && !page.title.equals("Organise"))
                     title=page.rows.get(page.selected).label;
                 type.draw(c,title,MenuType.TITLE,2,40,204,ink,Paint.Align.LEFT);
-                if (!page.rows.isEmpty() && page.layout!=Ui.Layout.NAMES && page.layout!=Ui.Layout.CARD && !page.title.equals("Notes") && !page.rows.get(0).label.equals("(no notes)")) type.draw(c,page.number!=null?page.number:Integer.toString(page.selected+1),
+                if (!choosing && !page.rows.isEmpty() && page.layout!=Ui.Layout.NAMES && page.layout!=Ui.Layout.CARD && !page.title.equals("Notes") && !page.rows.get(0).label.equals("(no notes)")) type.draw(c,page.number!=null?page.number:Integer.toString(page.selected+1),
                         MenuType.TITLE,238,40,32,ink,Paint.Align.RIGHT);
                 if (page.panel!=null) {
                     if (!page.panel.inputMode().isEmpty()) {
@@ -277,15 +278,14 @@ final class Screen extends View {
                         image(c,"art/pencil.png",64,0,30,22);
                         if (mode.equals("123")) image(c,"art/mode-numbers.png",96,2,28,18);
                         else if (mode.equals("Abc")) image(c,"art/mode-sentence.png",96,2,28,18);
-                        else {
-                            rect(c,96,2,124,20,0xff009a00);
-                            type.draw(c,mode,MenuType.TIME,110,16,28,WHITE,Paint.Align.CENTER);
-                        }
+                        else if (mode.equals("ABC")) image(c,"art/mode-upper.png",96,2,29,18);
+                        else if (mode.equals("abc")) image(c,"art/mode-lower.png",96,2,26,18);
+                        else type.draw(c,mode,MenuType.TIME,110,16,28,WHITE,Paint.Align.CENTER);
                     }
                     type.draw(c,page.panel.counter(),MenuType.TITLE,239,40,68,ink,Paint.Align.RIGHT);
                     c.save(); c.translate(0,TOP); c.clipRect(0,0,240,h-TOP-KEYS);
                     page.panel.draw(c,240,h-TOP-KEYS); c.restore();
-                } else rows(c,page);
+                } else if (!choosing) rows(c,page);
             }
             boolean handsetOptions=page!=null && (page.layout==Ui.Layout.CARD || page.layout==Ui.Layout.NAMES ||
                     page.layout==Ui.Layout.CALLS || page.layout==Ui.Layout.MESSAGES ||
@@ -320,7 +320,7 @@ final class Screen extends View {
                 new String[]{"","Open","Back"}):
                 page.panel!=null?page.panel.keys():new String[]{page.left,page.center,
                         page.title.equals("Menu")?"Exit":page.right};
-            if (page!=null && page.layout==Ui.Layout.CARD && page.selected==page.rows.size()-1)
+            if (page!=null && page.layout==Ui.Layout.CARD && page.center.equals("Call") && page.selected==page.rows.size()-1)
                 keys[1]="View";
             if (page!=null && !page.rows.isEmpty() && page.rows.get(page.selected).checked!=null)
                 keys[1]=page.rows.get(page.selected).checked?"Unmark":"Mark";
@@ -549,7 +549,7 @@ final class Screen extends View {
                 continue;
             }
             if (profiles) { // 0x130f
-                boolean icon=(page.layout==Ui.Layout.SONGS && row.icon!=null) || page.markable || ((page.title.equals("Navigation key") || page.title.equals("New note") || page.title.equals("Create message") || page.title.equals("Bookmarks") ||
+                boolean icon=(page.layout==Ui.Layout.SONGS && row.icon!=null) || page.markable || ((page.title.equals("Navigation key") || page.title.equals("New note") || page.title.equals("Send") || page.title.equals("Create message") || page.title.equals("Bookmarks") ||
                         page.title.startsWith("Folder: ")) && row.icon!=null);
                 if (icon) image(c,row.icon,2,top+5,24,24);
                 type.draw(c,row.label,MenuType.ROW,icon?29:2,top+23,icon?193:220,color,Paint.Align.LEFT);

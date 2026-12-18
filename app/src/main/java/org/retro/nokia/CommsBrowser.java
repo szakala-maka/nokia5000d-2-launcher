@@ -122,6 +122,114 @@ final class CommsBrowser {
         new ContactEditor(ui, worker, () -> contactRevision++, entry).open();
     }
 
+    void contactNumber(ContactActions.Contact contact,Consumer<String> open) {
+        if (!(ui instanceof Home home) || worker.isShutdown() || !granted(Manifest.permission.READ_CONTACTS)) {
+            ui.note("Contact unavailable"); return;
+        }
+        Home.Page source=home.page();
+        if (active!=null) active.cancel();
+        CancellationSignal token=active=new CancellationSignal();
+        Handler main=new Handler(Looper.getMainLooper());
+        Runnable timeout=()->{
+            token.cancel();
+            if (source==home.page()) ui.note("Contact unavailable");
+        };
+        main.postDelayed(timeout,8000);
+        worker.execute(()->{
+            SmsRecipient result=new SmsRecipient(contact.name);
+            try {
+                scan(token,Phone.CONTENT_URI,new String[]{Phone.NUMBER,Phone.TYPE},
+                        Phone.CONTACT_ID+"=? AND "+Phone.LOOKUP_KEY+"=?",new String[]{contact.id,contact.key},
+                        Phone.IS_SUPER_PRIMARY+" DESC, "+Phone._ID+" ASC",c->{
+                            result.add(value(c,0),phoneArt(c.getInt(1),false),phoneArt(c.getInt(1),true));
+                            return true;
+                        });
+            } catch (RuntimeException unavailable) { result.numbers.clear(); }
+            main.removeCallbacks(timeout);
+            main.post(()->{
+                if (token.isCanceled() || source!=home.page() || home.isDestroyed()) return;
+                active=null;
+                if (result.numbers.isEmpty() || !granted(Manifest.permission.READ_CONTACTS))
+                    ui.note("No numbers found");
+                else if (result.numbers.size()==1) open.accept(result.numbers.get(0).value());
+                else ui.panel(new RecipientNumbers(ui,result,open));
+            });
+        });
+    }
+
+    // The SMS Match list has Select instead of Details and no calling shortcut.
+    void matchRecipient(String typed,boolean detail,java.util.function.BiConsumer<String,String> picked) {
+        boolean surname=ui.prefs().getBoolean(SURNAME_FIRST,false);
+        new Page("Names",Manifest.permission.READ_CONTACTS,"Contacts",null) {
+            boolean initial=true, single;
+            @Override Layout layout() { return Layout.NAMES; }
+            @Override String center() { return "Select"; }
+            @Override boolean picker() { return true; }
+            @Override void filterChanged() { initial=false; }
+
+            void choose(SmsRecipient recipient) {
+                if (!granted(permission)) { ui.note("Access unavailable"); return; }
+                Consumer<String> finish=value->{ui.back();picked.accept(recipient.name,value);};
+                if (detail) {
+                    ui.menu("Contact details",()->{
+                        ui.layout(Layout.CARD,recipient.name,null);
+                        ui.soft("",null,"Select");
+                        int idx=0;
+                        for (SmsRecipient.Number n:recipient.numbers) {
+                            ui.icon(idx++==0?n.primaryIcon():n.icon(),n.value(),"",()->{ui.back();finish.accept(n.value());});
+                        }
+                        ui.icon("art/contact-name.png",recipient.name,"",()->{ui.back();finish.accept(recipient.name);});
+                    });
+                } else if (recipient.numbers.size()==1) finish.accept(recipient.numbers.get(0).value());
+                else ui.panel(new RecipientNumbers(ui,recipient,finish));
+            }
+
+            @Override void configure() {
+                if (!initial || result==null) return;
+                initial=false;
+                if (single && result.rows.size()==1 && ui instanceof Home home) {
+                    Home.Page list=home.page();
+                    Row only=result.rows.get(0);
+                    home.screen.post(()->{
+                        if (home.page()==list && !home.isDestroyed() && !inline && result!=null
+                                && result.rows.size()==1 && result.rows.get(0)==only) only.open.run();
+                    });
+                }
+            }
+
+            @Override void query(CancellationSignal token,HistoryQuery<Row> page) {
+                String display=surname?Phone.DISPLAY_NAME_ALTERNATIVE:Phone.DISPLAY_NAME_PRIMARY;
+                String sort=surname?Phone.SORT_KEY_ALTERNATIVE:Phone.SORT_KEY_PRIMARY;
+                // Keep one page of potential matches and one fallback page for a miss.
+                int limit=(this.page+1)*HistoryQuery.SIZE+1;
+                var directory=new java.util.LinkedHashMap<Long,SmsRecipient>();
+                var matches=new java.util.LinkedHashMap<Long,SmsRecipient>();
+                HistoryQuery<String> prefix=initial?SmsRecipient.prefix(typed):null;
+                boolean match=prefix!=null;
+                scan(token,Phone.CONTENT_URI,new String[]{display,Phone.NUMBER,Phone.TYPE,Phone.CONTACT_ID},
+                        null,null,sort+" ASC, "+Phone.IS_SUPER_PRIMARY+" DESC, "+Phone._ID+" ASC",c->{
+                    String name=value(c,0);
+                    if (page.prefixOnly && !page.prefix(value(c,1),name)) return true;
+                    boolean found=match && prefix.prefix("",name);
+                    var candidates=found?matches:directory;
+                    long id=c.getLong(3);
+                    if (candidates.size()>=limit && !candidates.containsKey(id)) return match && !found;
+                    SmsRecipient item=candidates.computeIfAbsent(id,key->new SmsRecipient(name));
+                    item.add(value(c,1),phoneArt(c.getInt(2),false),phoneArt(c.getInt(2),true));
+                    if (item.numbers.isEmpty()) candidates.remove(id);
+                    return true;
+                });
+                single=matches.size()==1 && matches.values().iterator().next().numbers.size()==1;
+                if (!matches.isEmpty() && !single) page.initialSearch=typed;
+                for (SmsRecipient r:(matches.isEmpty()?directory:matches).values()) {
+                    if (r.numbers.isEmpty()) continue;
+                    String name=r.name.isEmpty()?r.numbers.get(0).value():r.name;
+                    if (!page.add(()->new Row(name,"",()->choose(r)))) break;
+                }
+            }
+        }.open();
+    }
+
     void names(String filter, Consumer<String> picked) {
         phones("Names", filter, picked, null);
     }
@@ -859,6 +967,7 @@ final class CommsBrowser {
         void tools() {}
         void configure() {}
         void beforeReload() {}
+        boolean picker() { return false; }
         void filterChanged() {}
         String icon(Row row) { return row.icon; }
         Layout layout() { return Layout.NORMAL; }
@@ -942,6 +1051,11 @@ final class CommsBrowser {
                 failed = false;
             }
             if (layout()==Layout.NAMES) {
+                if (result!=null && result.initialSearch!=null) {
+                    inline=true;
+                    search=result.initialSearch;
+                    result.initialSearch=null;
+                }
                 int select=-1;
                 if (result!=null && keepKey!=null) {
                     select=0;
@@ -953,7 +1067,8 @@ final class CommsBrowser {
                 ui.directory(inline?search:null,this::key,select);
             }
             configure();
-            ui.soft("Options", this::options, center());
+            if (picker()) ui.soft("",null,center());
+            else ui.soft("Options", this::options, center());
             if (failed) ui.item("Access unavailable", "Try again", () -> go(page));
             else if (result == null) {
                 ui.item("Loading...", "Cancel", () -> {
@@ -969,16 +1084,16 @@ final class CommsBrowser {
                 if (result.rows.isEmpty()) {
                     if (search.isEmpty() && page==0 && layout()!=Layout.NORMAL) {
                         if (layout()==Layout.CARD) ui.layout(Layout.NAMES,"",null);
-                        if (layout()==Layout.NAMES && title.equals("Names")) {
+                        if (layout()==Layout.NAMES && title.equals("Names") && !picker()) {
                             ui.icon(null,"(empty)","",()->saveContact(""));
                             ui.soft("Options",this::options,"Add");
                         } else {
                             ui.icon(null,layout()==Layout.CALLS?"No numbers":"(empty)","",null);
-                            ui.soft("Options",this::options,"");
+                            ui.soft(picker()?"":"Options",picker()?null:this::options,"");
                         }
                     } else if (inline) {
                         ui.icon(null,"(no matches)","",this::clearSearch);
-                        ui.soft("Options",this::options,"View all");
+                        ui.soft(picker()?"":"Options",picker()?null:this::options,"View all");
                     } else if (search.isEmpty()) ui.item("No entries", "Refresh", () -> go(page));
                     else ui.item("No matches", "Clear search", () -> { search = ""; filterChanged(); go(0); });
                 }

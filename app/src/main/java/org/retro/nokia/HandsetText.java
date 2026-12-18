@@ -55,7 +55,19 @@ final class HandsetText implements Ui.Panel {
     private boolean notes() { return editing() && title.equals("Notes"); }
     int limit() { return timer()?12:notes()?3000:address()?512:title.equals("To")?64:title.equals("Text")?messageLimit:Integer.MAX_VALUE; }
     String value() { return buffer.toString(); }
-    String modeName() { return MODES[mode]; }
+    private boolean smsField() { return title.equals("To") || title.equals("Text"); }
+    String baseMode() { return MODES[mode]; }
+    String modeName() {
+        if (smsField() && mode==0 && cursor>0) {
+            int k=cursor;
+            while (k>0 && buffer.charAt(k-1)==' ') k--;
+            if (k>0 && ".!?\n".indexOf(buffer.charAt(k-1))<0) return MODES[1];
+        }
+        return MODES[mode];
+    }
+    void numberMode(boolean on) { close(); mode=on?3:0; redraw(); }
+    void heldDigit(int digit) { close(); add(Integer.toString(digit)); }
+    void atStart() { close(); cursor=0; }
     void replace(String s) { clear(); add(s); }
     void appendText(String s) { close(); add(s); }
     void language(String name) {
@@ -79,7 +91,29 @@ final class HandsetText implements Ui.Panel {
         anchor=-1;
     }
     private int fieldWidth(int start,int end) {
-        return a.screen.type.measure(buffer.substring(start,end),MenuType.ROW);
+        String s=buffer.substring(start,end);
+        if (!title.equals("Text") || s.length()<3) return a.screen.type.measure(s,MenuType.ROW);
+        return faceRun(null,s,0,0,0);
+    }
+    // The guest stores smileys as three ordinary characters. Keep cursor and SMS length in text units.
+    private int faceRun(Canvas c,String s,int x,int y,int ink) {
+        int start=0,left=x;
+        for (int i=0;i<s.length();) {
+            int index=SmsSymbols.face(s,i);
+            if (index<0 || !title.equals("Text")) { i++;continue; }
+            String part=s.substring(start,i);
+            if (c!=null) {
+                a.lcd(c,part,MenuType.ROW,x,y,Integer.MAX_VALUE,ink,Paint.Align.LEFT);
+            }
+            x+=a.screen.type.measure(part,MenuType.ROW);
+            if (c!=null) a.art(c,SmsSymbols.art(index),x+1,y-20,22,22);
+            x+=24;
+            i+=3;
+            start=i;
+        }
+        String tail=s.substring(start);
+        if (c!=null) a.lcd(c,tail,MenuType.ROW,x,y,Integer.MAX_VALUE,ink,Paint.Align.LEFT);
+        return x-left+a.screen.type.measure(tail,MenuType.ROW);
     }
     private void drawMark(Canvas c,String s,int x,int y,int start,int stop) {
         int from=Math.max(start,Math.min(anchor,cursor)),to=Math.max(anchor,cursor);
@@ -91,7 +125,7 @@ final class HandsetText implements Ui.Panel {
         c.drawRect(left,y-23,right,y+4,pen);
         // Redraw the same run so mixed Latin/Cyrillic text keeps its original metrics.
         c.save(); c.clipRect(left,y-23,right,y+4);
-        a.lcd(c,s,MenuType.ROW,x,y,Integer.MAX_VALUE,0xff000000,Paint.Align.LEFT);
+        faceRun(c,s,x,y,0xff000000);
         c.restore();
     }
     private void drawCaret(Canvas c,int x,int y,int start,int ink) {
@@ -124,7 +158,7 @@ final class HandsetText implements Ui.Panel {
             int x=7-scrollX;
             String s=buffer.substring(start,stop);
             // Clip long recipient text at the field edge without adding an ellipsis.
-            a.lcd(c,s,MenuType.ROW,x,y,Integer.MAX_VALUE,ink,Paint.Align.LEFT);
+            faceRun(c,recipient && !s.isEmpty()?s+";":s,x,y,ink);
             if (!selected) continue;
             if (marking() && anchor!=cursor) drawMark(c,s,x,y,start,stop);
             if (current==i) drawCaret(c,x,y,start,ink);
@@ -204,6 +238,10 @@ final class HandsetText implements Ui.Panel {
     }
     void symbols() {
         close();
+        if (smsField()) {
+            a.panel(new SmsSymbols(a,this::add));
+            return;
+        }
         a.panel(new Ui.Panel() {
             final String symbols=".,?!:;'-\"()@/_*+&#%=<>[]{}\\|~^$€£";
             int index;
@@ -249,8 +287,9 @@ final class HandsetText implements Ui.Panel {
         starts.clear();
         starts.add(0);
         int from=0,space=-1;
+        String sms=inline && title.equals("Text")?value():null;
         for (int i=0;i<buffer.length();) {
-            int after=buffer.offsetByCodePoints(i,1);
+            int after=sms!=null && SmsSymbols.face(sms,i)>=0?i+3:buffer.offsetByCodePoints(i,1);
             if (buffer.charAt(i)=='\n') { from=after; starts.add(from); }
             else {
                 if (i>from && (inline?fieldWidth(from,after)>FIELD_WIDTH:a.width(buffer.substring(from,after),18,false)>218)) {
@@ -305,7 +344,15 @@ final class HandsetText implements Ui.Panel {
                 else if ((input&TYPE_NUMBER_FLAG_DECIMAL)!=0 && buffer.indexOf(".")==-1) add(".");
             }
             case KEYCODE_POUND,KEYCODE_MINUS -> {
-                if (text()) { if (k==KEYCODE_POUND) mode=(mode+1)%4; else add("-"); }
+                if (text()) { if (k==KEYCODE_POUND) {
+                        if (smsField()) mode=switch(mode) {
+                            case 0 -> 2;
+                            case 2 -> 1;
+                            case 1 -> title.equals("To")?3:2;
+                            default -> 0;
+                        };
+                        else mode=(mode+1)%4;
+                    } else add("-"); }
                 else if (phone()) { if (k==KEYCODE_POUND) add("#"); }
                 else if ((input&TYPE_NUMBER_FLAG_SIGNED)!=0) {
                     if (buffer.length()>0 && buffer.charAt(0)=='-') {

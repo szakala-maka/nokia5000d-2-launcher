@@ -130,7 +130,7 @@ public final class Home extends Activity implements Ui {
             }
         }
     }
-    @Override protected void onPause() { foreground=false; menus.comms.monitor(false); menus.profiles.stopStartup(); guard.pause(); menus.phone.pause(); cancelSpeed(); cancelRight(); cancelDigit(); screen.pause(); super.onPause(); }
+    @Override protected void onPause() { foreground=false; menus.comms.monitor(false); menus.profiles.stopStartup(); guard.pause(); menus.phone.pause(); cancelTyping(); cancelSpeed(); cancelRight(); cancelDigit(); screen.pause(); super.onPause(); }
     @Override protected void onDestroy() {
         while (!pages.isEmpty()) pages.pop().close();
         menus.close();
@@ -296,11 +296,39 @@ public final class Home extends Activity implements Ui {
     }
     public void wallpaper(Uri uri) { screen.setWallpaper(uri); }
 
+    // Distinguish a tap from a hold before changing the pending multi-tap letter.
+    private int typingCode=-1, typingKey;
+    private Comms.Composer typing;
+    private final Runnable heldInput=()->finishTyping(true);
+
+    private void cancelTyping() {
+        screen.removeCallbacks(heldInput);
+        typingCode=-1;
+        typing=null;
+    }
+    private void finishTyping(boolean held) {
+        Comms.Composer target=typing;
+        int k=typingKey;
+        cancelTyping();
+        if (target==null || page()==null || page().panel!=target) return;
+        if (held) {
+            menus.profiles.keySound(false);
+            target.hold(k);
+            screen.invalidate();
+            idle();
+        } else key(k);
+    }
+
     private void cancelRight() {
         screen.removeCallbacks(holdRight);
         rightKey=-1;
     }
     @Override public boolean onKeyUp(int code,KeyEvent e) {
+        if (code==typingCode) {
+            if (e.isCanceled()) cancelTyping();
+            else finishTyping(e.getEventTime()-e.getDownTime()>=ViewConfiguration.getLongPressTimeout());
+            return true;
+        }
         if (code==speedKey) { cancelSpeed(); return true; }
         if (code==rightKey) {
             cancelRight();
@@ -310,6 +338,13 @@ public final class Home extends Activity implements Ui {
         return super.onKeyUp(code,e);
     }
     @Override public boolean onKeyDown(int code,KeyEvent e) {
+        if (typing!=null) {
+            if (typingCode==code && e.getRepeatCount()>0) {
+                if (e.isLongPress()) finishTyping(true);
+                return true;
+            }
+            finishTyping(false);
+        }
         if (speedKey>=0) {
             if (speedKey==code && e.getRepeatCount()>0) {
                 if (e.isLongPress()) speedHold.run();
@@ -353,6 +388,14 @@ public final class Home extends Activity implements Ui {
         }
         if (e.getRepeatCount()>0 && (k==KEYCODE_DPAD_CENTER || k==KEYCODE_SOFT_LEFT ||
             k==KEYCODE_CALL || (k>=KEYCODE_0 && k<=KEYCODE_9) || k==KEYCODE_STAR || k==KEYCODE_POUND)) return true;
+        if (page()!=null && page().panel instanceof Comms.Composer input && input.acceptsHold(k)) {
+            if (screen.wake()) return true;
+            typing=input;
+            typingKey=k;
+            typingCode=code;
+            screen.postDelayed(heldInput,ViewConfiguration.getLongPressTimeout());
+            return true;
+        }
         boolean hold=page()==null && k>=KEYCODE_2 && k<=KEYCODE_9 && e.getRepeatCount()==0;
         if (key(k)) {
             if (hold && page()!=null && page().panel instanceof CommsDial) speed(code,k-KEYCODE_0);

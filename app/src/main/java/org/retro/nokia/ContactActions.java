@@ -52,7 +52,7 @@ final class ContactActions {
     }
 
     void names(BiConsumer<String,Runnable> add, Contact c, Marks marks) {
-        if (c != null) add.accept("Send message", () -> message(c));
+        if (c != null) add.accept("Send message", () -> message(c,true));
         add.accept("Add new contact", () -> comms.saveContact(""));
         add.accept("Add new group", () -> ui.confirm(
                 "Open Android Contacts? Choose Create label or New group if available.", comms::openContacts));
@@ -74,7 +74,7 @@ final class ContactActions {
     void details(BiConsumer<String,Runnable> add, Contact c, boolean name, Runnable edit, Runnable view) {
         String dial = CommsDial.normalize(c.number);
         add.accept("Add detail", () -> addDetail(c));
-        if (!name) add.accept("Send message", () -> message(c));
+        if (!name) add.accept("Send message", () -> message(c,false));
         add.accept("Add image", () -> android(c, "Choose Add photo", true));
         add.accept("Edit", edit);
         add.accept(name ? "Delete contact" : "Delete", () -> delete(c, name));
@@ -93,9 +93,9 @@ final class ContactActions {
         }
     }
 
-    private void message(Contact c) {
+    private void message(Contact c,boolean allNumbers) {
         String number = CommsDial.normalize(c.number);
-        if (Comms.smsNumber(number)) comms.write(number);
+        if (allNumbers || Comms.smsNumber(number)) comms.fromContact(c,allNumbers);
         else ui.note("Invalid phone number");
     }
 
