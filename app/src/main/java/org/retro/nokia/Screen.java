@@ -236,11 +236,16 @@ final class Screen extends View {
         };
         Page page=a.page();
         Page overlay=null;
+        java.util.ArrayDeque<Page> layers=new java.util.ArrayDeque<>();
         if (page!=null && page.overlay) {
-            overlay=page;
             java.util.Iterator<Page> it=a.pages.iterator();
-            it.next();
-            page=it.hasNext()?it.next():null;
+            while (it.hasNext()) {
+                page=it.next();
+                if (!page.overlay) break;
+                layers.push(page);
+                overlay=page;
+                page=null;
+            }
             if (page!=null && page.panel instanceof CommsDial) page=null;
         }
         long elapsed=SystemClock.uptimeMillis()-openingTime;
@@ -282,10 +287,16 @@ final class Screen extends View {
                     page.panel.draw(c,240,h-TOP-KEYS); c.restore();
                 } else rows(c,page);
             }
-            if (overlay!=null) {
+            boolean handsetOptions=page!=null && (page.layout==Ui.Layout.CARD || page.layout==Ui.Layout.NAMES ||
+                    page.layout==Ui.Layout.CALLS || page.layout==Ui.Layout.MESSAGES ||
+                    page.panel instanceof MessageView || page.panel instanceof Comms.Composer);
+            while (!layers.isEmpty()) {
+                overlay=layers.pop();
                 rect(c,0,0,240,h,0x99000000);
                 int count=Math.min(7,overlay.rows.size());
-                boolean contacts=page!=null && (page.layout==Ui.Layout.CARD || page.layout==Ui.Layout.NAMES);
+                overlay.first=Math.max(0,Math.min(overlay.first,overlay.rows.size()-count));
+                overlay.first=Math.max(overlay.selected-count+1,Math.min(overlay.first,overlay.selected));
+                boolean contacts=handsetOptions;
                 int rh=contacts || count>=4?32:34;
                 int pad=contacts || page!=null && page.panel instanceof NokiaMediaPlayer?7:5;
                 int y=h-KEYS-2-(overlay.question==null?2*pad+count*rh:129);
@@ -297,7 +308,7 @@ final class Screen extends View {
                     scroll(c,y+pad,count*rh,overlay.selected,overlay.rows.size());
                 if (overlay.question!=null)
                     type.draw(c,overlay.question,MenuType.ROW,10,y+29,220,BLACK,Paint.Align.LEFT);
-                else for (int i=Math.max(0,overlay.selected-count+1),j=0;j<count;i++,j++) {
+                else for (int i=overlay.first,j=0;j<count;i++,j++) {
                     int top=y+pad+j*rh;
                     if (i==overlay.selected) image(c,dir+"bar.png",3,top,220,rh);
                     type.draw(c,overlay.rows.get(i).label,MenuType.ROW,5,top+(contacts?23:24),218,
@@ -311,6 +322,13 @@ final class Screen extends View {
                         page.title.equals("Menu")?"Exit":page.right};
             if (page!=null && page.layout==Ui.Layout.CARD && page.selected==page.rows.size()-1)
                 keys[1]="View";
+            if (page!=null && !page.rows.isEmpty() && page.rows.get(page.selected).checked!=null)
+                keys[1]=page.rows.get(page.selected).checked?"Unmark":"Mark";
+            if (page!=null && page.layout==Ui.Layout.CALLS && !page.rows.isEmpty()) {
+                Home.Row row=page.rows.get(page.selected);
+                if (row.center!=null) keys[1]=row.center;
+                else if (row.icon==null && row.action!=null) keys[1]="Select";
+            }
             if (page!=null && page.markable)
                 keys[1]=page.rows.get(page.selected).icon.equals("art/227.png")?"Unmark":"Mark";
             if (page==null && a.guard.visible()) keys=a.guard.draw(c,h);
@@ -372,6 +390,11 @@ final class Screen extends View {
         if (idle && a.guard.locked()) {
             image(c,"art/keyguard.png",accessory,0,33,22);
             accessory+=33;
+        }
+        boolean typing=!idle && a.page()!=null && a.page().panel!=null && !a.page().panel.inputMode().isEmpty();
+        if (a.menus.comms.unread>0 && !typing) {
+            image(c,"art/unread.png",accessory,0,24,22);
+            accessory+=24;
         }
         if (idle && headset) image(c,"art/headset.png",accessory,0,27,22);
         if (bluetooth) image(c,"art/518.png",!idle && a.page()!=null && a.page().panel!=null
@@ -506,7 +529,7 @@ final class Screen extends View {
             if (selected && page.moving) rect(c,0,top,LIST_WIDTH,top+rh,0x80ffffff);
             else if (selected && !view) image(c,dir+"bar.png",0,top,fullNames?240:LIST_WIDTH,rh);
             if (names || card || messages || calls) {
-                int left=row.icon==null?(names?3:2):card || view?31:29;
+                int left=row.icon==null?(names?3:2):card || view?31:28;
                 if (row.icon!=null) {
                     if (row.icon.equals("art/contact-name.png")) image(c,row.icon,3,top+3,22,22);
                     else image(c,row.icon,card?2:0,top+(card?5:3),24,24);
@@ -518,8 +541,11 @@ final class Screen extends View {
                 if (calls || size.equals("Normal font"))
                     type.draw(c,row.label,MenuType.ROW,left,baseline,titleWidth,color,Paint.Align.LEFT);
                 else label(c,row.label,left,baseline,size.equals("Large font")?28:18,false,color,titleWidth,false);
-                if (messages || calls)
-                    type.draw(c,row.detail,MenuType.DETAIL,left,top+48,max,color,Paint.Align.LEFT);
+                if (row.checked!=null) image(c,row.checked?"art/227.png":"art/228.png",200,top+2,24,24);
+                if (messages || calls) {
+                    int detailLeft=calls?7:left;
+                    type.draw(c,row.detail,MenuType.DETAIL,detailLeft,top+48,222-detailLeft,color,Paint.Align.LEFT);
+                }
                 continue;
             }
             if (profiles) { // 0x130f

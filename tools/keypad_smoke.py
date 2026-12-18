@@ -11,6 +11,18 @@ def body(image):
 def same(a,b):
     return not ImageChops.difference(body(a),body(b)).getbbox()
 
+def same_editor(a,b):
+    # The inline caret blinks. Permit only a single 1 x 27 LCD pixel caret
+    # inside the first text line. All other content below the clock must match.
+    w=a.width
+    box=ImageChops.difference(body(a),body(b)).getbbox()
+    if not box:
+        return True
+    left,top,right,bottom=box
+    scale=w/240
+    return (right-left==round(scale) and bottom-top==round(27*scale)
+            and round(6*scale)<=left<round(40*scale) and top==round((157-33)*scale))
+
 def press(*codes):
     keys(*(f'KEYCODE_{k}' if isinstance(k,int) else k for k in codes))
 
@@ -45,11 +57,11 @@ press('STAR')
 symbols=shot('key-symbols')
 assert not same(typed,symbols)
 press('DPAD_RIGHT','ENTER','BACK')
-assert same(typed,shot('key-deleted')), 'Symbol insert and Clear failed'
+assert same_editor(typed,shot('key-deleted')), 'Symbol insert and Clear failed'
 press('DPAD_UP','DPAD_DOWN')
-assert same(typed,shot('key-restored')), 'Switching fields changed editor text'
+assert same_editor(typed,shot('key-restored')), 'Switching fields changed editor text'
 press('BACK','BACK')
-assert same(editor,shot('key-erased'))
+assert same_editor(editor,shot('key-erased'))
 press('BACK','ENTER',7,2)
 shot('key-calendar')
 press('BACK',1)

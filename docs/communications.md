@@ -64,7 +64,7 @@ The virtual Android modem checks covered incoming calls, answer by digit, silenc
 ## Text messages
 
 * Press Left on standby or choose **Messaging → Create message → Message**. Enter a number or use Add for contacts. Press Down to write. Repeated presses on 2–9 cycle letters. Use * for symbols and # to change input mode. Hold Clear to clear a field.
-* Use Options for templates, preview, contact details and drafts. Save a draft before leaving Home. Drafts are private to the launcher. New texts allow 1,000 characters, and the editor preserves longer imported messages up to 4,000. The counter shows remaining characters and estimated SMS segments.
+* Use Options for templates, preview, contact details and drafts. In the text field, Mark text starts a selection. Move the cursor to extend it. Centre copies the selection, and Options offers Cut marked. Paste uses the editor's temporary buffer. Save a draft before leaving Home. Drafts are private to the launcher. New texts allow 1,000 characters, and the editor preserves longer imported messages up to 4,000. The counter shows remaining characters and estimated SMS segments.
 * Centre on the text field asks for confirmation when Nokia 5000 is the SMS default. Android needs a default SMS SIM. Multiple segments may incur multiple charges. Submission and Sent items do not guarantee delivery. Check Outbox for failures before retrying.
 * Reading an incoming SMS marks it read when the launcher is the default SMS app. The message menu offers Reply, Forward and confirmed individual deletion for unlocked Inbox and Sent items. Text notifications omit sender and message content. Quick replies require review.
 
@@ -117,10 +117,41 @@ The next pairs compare 03.50 EJ on the left with Android on the right. The origi
 ![Templates](screens/compare-comm-templates.png)
 ![Preview](screens/compare-comm-preview.png)
 
-The guest has no live network. The populated inbox, SMS header and call details below use synthetic Android records. Their layouts are inferred from the firmware's two-line template rows, message preview, detail forms and original status icons. The unread and opened envelope images below reflect actual read state. A sender name requires contact access. Private calls omit the number and call action.
+## Inbox, saved messages and Log in 0.17.0
 
-![Inbox](screens/comm-inbox.png) ![Open message](screens/comm-reader.png) ![Options](screens/comm-reader-options.png)
+**Inbox** shows the unread count in Messaging and a small envelope in the status bar when SMS read access is available. Press Centre to open a message. The default SMS app can mark it read. In the reader, Centre replies to a phone number. Up and Down scroll by line. Left and Right scroll by page. Press Options, Up, Select for Message details.
 
-![Call history](screens/comm-history.png) ![Call details](screens/comm-call-detail.png)
+**Save message** copies a device SMS to a folder in Saved items. The original remains in Android. Mark and Mark all select messages on the current provider page, up to 24 at once. Centre toggles each check. Under Options, Save marked copies the selection. Only individual, unlocked SMS messages can be deleted from the device, with confirmation and the default SMS role.
 
-To repeat the screen checks, use a dedicated Nokia5000Preview AVD with a synthetic contact, SMS and call record, plus the corresponding read permissions. Run `python tools/communications_smoke.py emulator-5570`. The separate `comms_smoke.py` checks composer and role entry points.
+**Drafts and templates** are local. In New text message, choose Options > Save message > As draft message, To folder or As template. Drafts opens the editor with Centre. Options > View shows the message paper. Move transfers a draft or local copy to another folder. Under Saved items, Options > Add folder creates a folder. You can rename and delete your own folders. Deleting a folder also deletes its local copies after confirmation. Uninstalling removes all local messages and custom templates. The eleven built-in templates stay read-only.
+
+**Call history** opens from the green key on standby when there is no ongoing call, or via Log > All calls. Centre requests a call with confirmation for callable numbers. Choose Options > View to see the number. Back returns to the highlighted option. Delete opens Android call history for review. The launcher does not write the call log.
+
+The [offline guest](firmware.md#offline-inbox-drafts-and-log) is on the left. The signed Android build is on the right. All records are fictional. The guest message had a recipient and no sender. Android uses the sender or a permitted contact name where available. The guest Log records had no timestamps. The date format, sender headings, SMS size estimates and unread missed-call count on Android are adaptations. Numeric recipient entry, available Android actions and list lengths also differ.
+
+| Screen | Firmware and Android |
+| --- | --- |
+| Messaging | ![Unread count](screens/mail-count.png) |
+| Inbox | ![Unread message](screens/mail-inbox.png) |
+| Open message | ![Message paper](screens/mail-reader.png) |
+| Reader options | ![Reply options](screens/mail-reply.png) |
+| Read message | ![Read envelope](screens/mail-seen.png) |
+| Inbox options | ![Message actions](screens/mail-options.png) |
+| Editor | ![Text fields](screens/mail-editor.png) |
+| Editor options | ![Editor commands](screens/mail-edit-options.png) |
+| Save message | ![Choose a destination](screens/mail-save.png) |
+| Drafts | ![Draft list](screens/mail-drafts.png) |
+| Saved messages | ![Marked messages](screens/mail-mark.png) |
+| All calls | ![All calls](screens/log-all.png) |
+| Missed calls | ![Missed calls](screens/log-missed.png) |
+| View | ![Number view](screens/log-view.png) |
+
+### Repeating the Android comparisons
+
+Use a dedicated Nokia5000Preview AVD with fictional data only. The scripts save screenshots locally. Pass the emulator serial as the first argument to each script.
+
+* `tools/communications_smoke.py` needs a named contact, an Inbox SMS and a callable test log entry, plus read access to contacts, SMS and call history.
+* `tools/mail_smoke.py` also needs the SMS role, a new unread virtual SMS and a missed call. Use at most eight synthetic Inbox entries. The test opens unread messages and checks envelope changes and selection marks.
+* `tools/folders_smoke.py` writes an address-free draft, moves it into Saved items, creates a folder and checks a custom template after restart.
+
+After the firmware and Android runs, use `python tools/compare_communications.py` for 14 side-by-side pairs in `build/communications-pairs`. It reports mean absolute differences per colour channel on matching regions of six screens.

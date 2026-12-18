@@ -51,6 +51,20 @@ The editors replay enters 5 during a simulated connected call, opens Options, cl
 
 Run `python tools/rm362/names_lcd.py` with the same environment for the original phonebook. The script uses keypad input to enter two fictional contacts in guest RAM, select their numbers and names, open Options and filter the list. The resulting LCD frames are in `build/names-lcd`.
 
+## Offline Inbox, Drafts and Log
+
+Run these experiments from the project root using the same 03.50 EJ blue files and Python environment as the offline call captures. Each run starts a fresh guest. The output directories are `build/mail-lcd` and `build/log-lcd`.
+
+```powershell
+python tools/rm362/mail_lcd.py drafts
+python tools/rm362/mail_lcd.py inbox
+python tools/rm362/log_lcd.py
+```
+
+Drafts uses only the keypad. Inbox intercepts the single 0xAA02 storage request at 0x017CF880 and sets bytes 13 and 16 of the request to 1 and 4. The guest stores it as an unread Inbox message. Opening it produces a 0xAA0E read update. Its original To field still says 555. This exercises the message store and renderer without testing radio reception.
+
+Log feeds three fictional, undated entries through the guest database routine at 0x018973B3. A hook at 0x0189749C selects dialled, missed and received types. The guest draws the rows, options and number page and handles the keys. Timestamps, duration and normal network ordering remain unverified. See the [side-by-side comparisons](communications.md#inbox-saved-messages-and-log-in-0170).
+
 ## What executes
 
 The A2 loader applies the DCT4 word transform, pins both MCU builds by SHA-256 and starts execution at the big-endian ARM branch at `0x01000100` targeting `0x01080000`. Guest code initializes hardware, sets up vectors, issues flash commands, starts tasks and sends pixels through the LCD ports. Flash writes are discarded on each cold boot. There is no phone connection or firmware flashing.

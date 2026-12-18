@@ -13,6 +13,12 @@ final class HandsetText implements Ui.Panel {
     private static final String[] LETTERS={" 0",".,?!'\"1","abc2","def3","ghi4","jkl5",
         "mno6","pqrs7","tuv8","wxyz9"};
     private static final String[] MODES={"Abc","abc","ABC","123"};
+    private static final String[] RUSSIAN={LETTERS[0],LETTERS[1],"абвг2","деёжз3","ийкл4","мноп5",
+        "рсту6","фхцч7","шщъы8","ьэюя9"};
+    private static final String[] UKRAINIAN={LETTERS[0],LETTERS[1],"абвгґ2","деєжз3","иіїйкл4","мноп5",
+        "рсту6","фхцч7","шщ8","ьюя9"};
+    private static final int FIELD_WIDTH=210, FIELD_LINE=27;
+    private String[] letters=LETTERS;
     private final Home a;
     private final String title;
     private final int input;
@@ -23,9 +29,11 @@ final class HandsetText implements Ui.Panel {
     private final ArrayList<Integer> starts=new ArrayList<>();
     private final Paint pen=new Paint();
     private int cursor,mode,first,visible=1,last=-1,cycle;
-    private long deadline;
+    private int anchor=-1,scrollX;
+    private long deadline,caretSince;
     private boolean upper;
     private final Runnable commit=()->{last=-1; redraw();};
+    private final Runnable blink=this::redraw;
 
     HandsetText(Home home,String title,String value,int type,Consumer<String> done,Runnable yes) {
         this.a=home;
@@ -50,20 +58,76 @@ final class HandsetText implements Ui.Panel {
     String modeName() { return MODES[mode]; }
     void replace(String s) { clear(); add(s); }
     void appendText(String s) { close(); add(s); }
+    void language(String name) {
+        close();
+        letters=switch(name) {
+            case "Russian","Русский" -> RUSSIAN;
+            case "Ukrainian","Українська" -> UKRAINIAN;
+            default -> LETTERS;
+        };
+    }
+    void markAll() { close(); anchor=0; cursor=buffer.length(); redraw(); }
+    void startMark() { close(); anchor=cursor; redraw(); }
+    boolean marking() { return anchor>=0; }
+    String marked() { return marking()?buffer.substring(Math.min(anchor,cursor),Math.max(anchor,cursor)):""; }
+    void unmark() { anchor=-1; redraw(); }
+    void cutMarked() { close(); deleteMark(); redraw(); }
+    private void deleteMark() {
+        if (!marking()) return;
+        buffer.delete(Math.min(anchor,cursor),Math.max(anchor,cursor));
+        cursor=Math.min(anchor,cursor);
+        anchor=-1;
+    }
+    private int fieldWidth(int start,int end) {
+        return a.screen.type.measure(buffer.substring(start,end),MenuType.ROW);
+    }
+    private void drawMark(Canvas c,String s,int x,int y,int start,int stop) {
+        int from=Math.max(start,Math.min(anchor,cursor)),to=Math.max(anchor,cursor);
+        if (from>stop || from>=to) return;
+        int left=x-1+fieldWidth(start,from);
+        int right=x-1+fieldWidth(start,Math.min(stop,to));
+        if (to>stop && stop<buffer.length() && buffer.charAt(stop)=='\n') right+=6;
+        pen.setColor(0xff6bcfff);
+        c.drawRect(left,y-23,right,y+4,pen);
+        // Redraw the same run so mixed Latin/Cyrillic text keeps its original metrics.
+        c.save(); c.clipRect(left,y-23,right,y+4);
+        a.lcd(c,s,MenuType.ROW,x,y,Integer.MAX_VALUE,0xff000000,Paint.Align.LEFT);
+        c.restore();
+    }
+    private void drawCaret(Canvas c,int x,int y,int start,int ink) {
+        int caret=x-1+fieldWidth(start,cursor);
+        long now=SystemClock.uptimeMillis();
+        if (caretSince==0) caretSince=now;
+        long phase=(now-caretSince)%1000;
+        pen.setColor(ink);
+        if (phase<500) c.drawRect(caret,y-23,caret+1,y+4,pen);
+        if (last>=0 && cursor>start) c.drawRect(x-1+fieldWidth(start,cursor-1),y+3,caret,y+4,pen);
+        a.screen.removeCallbacks(blink);
+        a.screen.postDelayed(blink,500-phase%500);
+    }
     void inline(Canvas c,int top,int height,int ink,boolean selected) {
-        wrap();
+        boolean recipient=title.equals("To");
+        if (!selected) stopBlink();
+        if (recipient) {
+            starts.clear(); starts.add(0);
+            int width=fieldWidth(0,buffer.length()),caret=fieldWidth(0,cursor);
+            int max=Math.max(0,width-FIELD_WIDTH);
+            // Keep the viewport still until the caret crosses either edge.
+            scrollX=selected?Math.min(max,Math.max(caret-FIELD_WIDTH,Math.min(scrollX,caret))):max;
+        } else wrap(true);
         int current=line();
-        visible=Math.max(1,(height-4)/24);
+        visible=Math.max(1,height/FIELD_LINE);
         first=Math.min(Math.max(0,starts.size()-visible),Math.min(current,Math.max(first,current-visible+1)));
-        c.save(); c.clipRect(3,top,223,top+height);
+        c.save(); c.clipRect(6,top,219,top+height);
         for(int i=first;i<Math.min(starts.size(),first+visible);i++) {
-            int y=top+26+24*(i-first),start=starts.get(i);
-            a.text(c,buffer.substring(start,end(i)),6,y,18,false,ink);
-            if(selected && current==i && buffer.length()>0) {
-                float x=6+a.width(buffer.substring(start,cursor),18,false);
-                pen.setColor(ink);
-                c.drawRect(x,y-16,x+1,y+4,pen);
-            }
+            int y=top+28+FIELD_LINE*(i-first),start=starts.get(i),stop=end(i);
+            int x=7-scrollX;
+            String s=buffer.substring(start,stop);
+            // Clip long recipient text at the field edge without adding an ellipsis.
+            a.lcd(c,s,MenuType.ROW,x,y,Integer.MAX_VALUE,ink,Paint.Align.LEFT);
+            if (!selected) continue;
+            if (marking() && anchor!=cursor) drawMark(c,s,x,y,start,stop);
+            if (current==i) drawCaret(c,x,y,start,ink);
         }
         c.restore();
     }
@@ -76,11 +140,20 @@ final class HandsetText implements Ui.Panel {
         return new String[]{"Options",center,buffer.length()==0?"Back":"Clear"};
     }
     private void redraw() { a.screen.invalidate(); }
-    public void close() { last=-1; a.screen.removeCallbacks(commit); }
-    void clear() { close(); buffer.setLength(0); cursor=first=0; redraw(); }
+    private void stopBlink() {
+        if (caretSince!=0) { a.screen.removeCallbacks(blink); caretSince=0; }
+    }
+    public void close() {
+        last=-1;
+        a.screen.removeCallbacks(commit);
+        stopBlink();
+    }
+    void clear() { close(); anchor=-1; buffer.setLength(0); cursor=first=0; redraw(); }
 
+    private int available() { return limit()-buffer.length()+(marking()?Math.abs(anchor-cursor):0); }
     private void add(String s) {
-        if (s.length()>limit()-buffer.length()) { a.note("Text full"); return; }
+        if (s.length()>available()) { a.note("Text full"); return; }
+        deleteMark();
         buffer.insert(cursor,s);
         cursor+=s.length();
         redraw();
@@ -90,16 +163,18 @@ final class HandsetText implements Ui.Panel {
         long now=SystemClock.uptimeMillis();
         if (last==n && now<deadline) {
             buffer.deleteCharAt(--cursor);
-            cycle=(cycle+1)%LETTERS[n].length();
+            cycle=(cycle+1)%letters[n].length();
         } else {
-            if (buffer.length()>=limit()) { close(); a.note("Text full"); return; }
+            if (available()<1) { close(); a.note("Text full"); return; }
+            deleteMark();
             cycle=0;
             int k=cursor;
             while (k>0 && buffer.charAt(k-1)==' ') k--;
             upper=mode==2 || (mode==0 && (k==0 || ".!?\n".indexOf(buffer.charAt(k-1))>=0));
         }
-        char c=LETTERS[n].charAt(cycle);
+        char c=letters[n].charAt(cycle);
         add(String.valueOf(upper?Character.toUpperCase(c):c));
+        if (caretSince!=0) caretSince=now;
         last=n;
         deadline=now+850;
         a.screen.removeCallbacks(commit);
@@ -127,7 +202,8 @@ final class HandsetText implements Ui.Panel {
             a.item("Cancel",()->{a.back(); a.back();});
         });
     }
-    private void symbols() {
+    void symbols() {
+        close();
         a.panel(new Ui.Panel() {
             final String symbols=".,?!:;'-\"()@/_*+&#%=<>[]{}\\|~^$€£";
             int index;
@@ -156,6 +232,7 @@ final class HandsetText implements Ui.Panel {
         });
     }
     private void plus() {
+        if (marking() && anchor!=cursor) { add("+"); return; }
         if (buffer.length()==0 || buffer.charAt(0)!='+') { buffer.insert(0,'+'); cursor++; }
     }
     private int line() {
@@ -167,7 +244,8 @@ final class HandsetText implements Ui.Panel {
         int end=n+1<starts.size()?starts.get(n+1):buffer.length();
         return end>starts.get(n) && buffer.charAt(end-1)=='\n'?end-1:end;
     }
-    private void wrap() {
+    private void wrap() { wrap(false); }
+    private void wrap(boolean inline) {
         starts.clear();
         starts.add(0);
         int from=0,space=-1;
@@ -175,7 +253,7 @@ final class HandsetText implements Ui.Panel {
             int after=buffer.offsetByCodePoints(i,1);
             if (buffer.charAt(i)=='\n') { from=after; starts.add(from); }
             else {
-                if (i>from && a.width(buffer.substring(from,after),18,false)>218) {
+                if (i>from && (inline?fieldWidth(from,after)>FIELD_WIDTH:a.width(buffer.substring(from,after),18,false)>218)) {
                     from=space>from?space:i;
                     starts.add(from);
                 }
@@ -200,8 +278,10 @@ final class HandsetText implements Ui.Panel {
             case KEYCODE_SOFT_LEFT -> options();
             case KEYCODE_DPAD_CENTER -> { if (!(address() || notes()) || buffer.length()>0) { a.back(); done.accept(buffer.toString()); } }
             case KEYCODE_SOFT_RIGHT,KEYCODE_DEL -> {
-                if (buffer.length()==0 && k==KEYCODE_SOFT_RIGHT) a.back();
+                if (marking() && anchor!=cursor) deleteMark();
+                else if (buffer.length()==0 && k==KEYCODE_SOFT_RIGHT) a.back();
                 else if (cursor>0) {
+                    anchor=-1;
                     int start=buffer.offsetByCodePoints(cursor,-1);
                     buffer.delete(start,cursor);
                     cursor=start;

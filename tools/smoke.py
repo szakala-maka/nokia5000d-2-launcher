@@ -25,6 +25,12 @@ def shot(name,wait=1):
     print(name,image.size,flush=True)
     return image
 
+def has_icon(frame,number,x,y):
+    """Check all fully opaque artwork pixels on a native-size LCD capture."""
+    image=Image.open("app/src/main/assets/art/%s.png"%number).convert("RGBA")
+    solid=[(a,b) for a in range(image.width) for b in range(image.height) if image.getpixel((a,b))[3]==255]
+    return len(solid)>20 and all(frame.getpixel((x+a,y+b))==image.getpixel((a,b))[:3] for a,b in solid)
+
 def main():
     adb('shell','am','force-stop','org.retro.nokia')
     adb('shell','am','start','-W','-n','org.retro.nokia/.Home')

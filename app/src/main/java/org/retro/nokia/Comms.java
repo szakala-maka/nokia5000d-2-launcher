@@ -25,7 +25,7 @@ final class Comms {
     private static final int MAX_DRAFTS = 30;
     private static final int MAX_TEXT = 4000;
     // RM-362 03.50 English text slots 3536-3769.
-    private static final String[] TEMPLATES = {
+    static final String[] TEMPLATES = {
         "I am late. I will be there at", "I'm in a meeting, call me later at",
         "I'm busy right now. I'll call you later.", "I will be arriving at",
         "Meeting is cancelled.", "See you at", "See you in", "Please call",
@@ -33,9 +33,14 @@ final class Comms {
     };
     private final Ui ui;
     private final CommsBrowser browser;
+    final MessageFolders mail;
+    int unread;
+    void monitor(boolean enabled) { browser.monitor(enabled); }
+    void recentCalls() { browser.history("Recent calls",0); }
 
     Comms(Ui ui) {
         this.ui = ui;
+        mail=new MessageFolders(ui,this);
         browser = new CommsBrowser(ui, this);
     }
 
@@ -211,13 +216,13 @@ final class Comms {
         ui.menu("Messaging", () -> {
             ui.soft("Options", this::messageOptions, "Select");
             ui.icon("art/295.png", "Create message", "", this::create);
-            ui.icon("art/308.png", "Inbox", "", this::inbox);
+            ui.icon("art/308.png", "Inbox", unread==0?"":unread+(unread==1?" unread message":" unread messages"), this::inbox);
             ui.icon("art/300.png", "E-mail", "", this::email);
-            int count = ui.prefs().contains(DRAFTS) ? drafts().length() : 0;
+            int count = mail.draftsCount();
             ui.icon("art/437.png", "Drafts", count == 0 ? "" : messageCount(count), this::showDrafts);
             ui.icon("art/315.png", "Outbox", "", browser::outbox);
             ui.icon("art/327.png", "Sent items", "", () -> browser.messages(true));
-            ui.icon("art/326.png", "Saved items", messageCount(TEMPLATES.length+saved().length()),this::savedItems);
+            ui.icon("art/326.png", "Saved items", messageCount(mail.savedCount()),mail::open);
             ui.icon("art/436.png", "Delivery reports", "", browser::reports);
             ui.icon("art/307.png", "IMs", "", this::instantMessages);
             ui.icon("art/336.png", "Voice messages", "", this::voiceMessages);
@@ -313,78 +318,11 @@ final class Comms {
 
     void forward(String text) { new Message("", "", text).open(); }
 
-    private void savedItems() {
-        ui.menu("Saved items",()->{
-            ui.layout(Ui.Layout.FOLDERS,"",null);
-            ui.icon("art/250.png","Saved messages",saved().length()==0?"":messageCount(saved().length()),this::savedMessages);
-            ui.icon("art/250.png","Templates",messageCount(TEMPLATES.length),()->templates(this::forward));
-            ui.soft("Options",()->{
-                int index=ui.selection();
-                ui.options(()->ui.item("Open",()->{ui.back(); if (index==0) savedMessages(); else templates(this::forward);}));
-            },"Select");
-        });
-    }
+    void editDraft(String id,String recipient,String text) { new Message(id,recipient,text).open(); }
 
-    private JSONArray saved() {
-        try { return new JSONArray(ui.prefs().getString("comms.saved","[]")); }
-        catch (JSONException e) { return new JSONArray(); }
-    }
+    private void templates(Consumer<String> use) { mail.list(MessageFolders.TEMPLATES,use); }
 
-    void saveCopy(String who,String date,String text) {
-        JSONArray list=saved();
-        if (list.length()>=100) { ui.note("Folder full"); return; }
-        list.put(new JSONArray().put(who).put(date).put(text));
-        ui.prefs().edit().putString("comms.saved",list.toString()).apply();
-        ui.note("Message saved");
-    }
-
-    private void savedMessages() {
-        ui.menu("Saved msgs.",()->{
-            ui.layout(Ui.Layout.MESSAGES,"",null);
-            JSONArray list=saved();
-            if (list.length()==0) {
-                ui.icon(null,"(empty)","",null);
-                ui.soft("",null,"");
-                return;
-            }
-            ui.soft("Options",()->{
-                int index=list.length()-1-ui.selection();
-                ui.options(()->ui.item("Delete",()->{
-                    ui.back();
-                    ui.confirm("Delete saved copy?",()->{
-                        list.remove(index);
-                        ui.prefs().edit().putString("comms.saved",list.toString()).apply();
-                        ui.refresh();
-                    });
-                }));
-            },"Open");
-            for (int i=list.length()-1;i>=0;i--) {
-                JSONArray row=list.optJSONArray(i);
-                if (row==null) continue;
-                String from=row.optString(0),time=row.optString(1),text=row.optString(2);
-                ui.icon("art/470.png",from,preview(text),()->ui.panel(new MessageView(ui,
-                        "Text message",from,time,text,"Forward",()->forward(text),null,null)));
-            }
-        });
-    }
-
-    private void templates(Consumer<String> use) {
-        ui.menu("Templates", () -> {
-            ui.layout(Ui.Layout.MESSAGES,"",null);
-            ui.soft("Options",()->{
-                String text=TEMPLATES[ui.selection()];
-                ui.options(()->{
-                    ui.item("Use",()->{ui.back();ui.back();use.accept(text);});
-                    ui.item("View",()->{ui.back();ui.panel(new MessageView(ui,"Text template","","",text,
-                            "Use",()->{ui.back();ui.back();use.accept(text);},null,null));});
-                });
-            },"Use");
-            for (String text : TEMPLATES) ui.icon("art/590.png",text,"Text template", () -> {
-                ui.back();
-                use.accept(text);
-            });
-        });
-    }
+    private void showDrafts() { mail.list(MessageFolders.DRAFTS,this::forward); }
 
     private JSONArray drafts() {
         try {
@@ -392,22 +330,6 @@ final class Comms {
         } catch (JSONException e) {
             return new JSONArray();
         }
-    }
-
-    private void showDrafts() {
-        ui.menu("Drafts", () -> {
-            JSONArray drafts = drafts();
-            ui.layout(Ui.Layout.MESSAGES,"",null);
-            ui.soft("",null,drafts.length()==0?"":"Edit");
-            if (drafts.length()==0) ui.icon(null,"(empty)","",null);
-            for (int i = drafts.length() - 1; i >= 0; i--) {
-                JSONArray row = drafts.optJSONArray(i);
-                if (row == null) continue;
-                String to = row.optString(1), text = row.optString(2);
-                ui.icon("art/472.png",to.isEmpty() ? "No recipient" : to, preview(text),
-                    () -> new Message(row.optString(0), to, text).open());
-            }
-        });
     }
 
     static String preview(String text) {
@@ -421,7 +343,7 @@ final class Comms {
     }
 
     private final class Message {
-        final String id;
+        String id;
         String to, body;
 
         Message(String id, String to, String body) {
@@ -442,11 +364,20 @@ final class Comms {
             final String[] items={"Video clip","Camera","Image","Sound clip","Calendar note"};
             final HandsetText recipient=new HandsetText((Home)Comms.this.ui,"To",to,InputType.TYPE_CLASS_PHONE,v->{},null);
             final HandsetText text=new HandsetText((Home)Comms.this.ui,"Text",body,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE,v->{},null);
-            Editor() { super(Comms.this.ui,"New text message"); }
+            String copied="";
+            boolean saved;
+            Editor() {
+                super(Comms.this.ui,"New text message");
+                text.language(ui.prefs().getString("sms.language","English"));
+            }
             HandsetText field() { return focus==0?recipient:text; }
             public void clearField() { if (focus!=2) { field().clear(); sync(); } }
             public boolean type(int c) { return focus==1 && text.type(c); }
-            void sync() { to=recipient.value(); body=text.value(); }
+            void sync() {
+                if (!to.equals(recipient.value()) || !body.equals(text.value())) saved=false;
+                to=recipient.value();
+                body=text.value();
+            }
             public void close() { recipient.close(); text.close(); }
             public String inputMode() { return focus==0?"123":text.modeName(); }
             public String counter() {
@@ -455,8 +386,9 @@ final class Comms {
                 return (text.limit()-s.length())+"/"+parts;
             }
             public String[] keys() {
+                if (focus==1 && text.marking()) return new String[]{"Options","Copy","Unmark"};
                 return new String[]{"Options",focus==0?(recipient.value().isEmpty()?"Add":"OK"):focus==1?"Send":"Insert",
-                        focus==2?"Close":field().value().isEmpty()?"Back":"Clear"};
+                        focus==2?"Back":field().value().isEmpty()?(saved?"Close":to.isEmpty() && body.isEmpty()?"Exit":"Back"):"Clear"};
             }
             void render(android.graphics.Canvas c) {
                 ui.lcd(c,"To:",MenuType.DETAIL,4,27,220,ui.ink(),android.graphics.Paint.Align.LEFT);
@@ -484,23 +416,85 @@ final class Comms {
             private void chooseNumber() {
                 browser.names("",v->{recipient.replace(CommsDial.normalize(v));focus=1;sync();});
             }
-            private void options() {
+            private void pickLanguage() {
+                ui.compact("Writing language",()->{
+                    for (String name:new String[]{"English","Russian","Ukrainian"}) {
+                        String label=switch(name) {
+                            case "Russian" -> "\u0420\u0443\u0441\u0441\u043a\u0438\u0439";
+                            case "Ukrainian" -> "\u0423\u043a\u0440\u0430\u0457\u043d\u0441\u044c\u043a\u0430";
+                            default -> name;
+                        };
+                        option(label,()->{text.language(name);ui.prefs().edit().putString("sms.language",name).apply();});
+                    }
+                });
+            }
+            private void copy(boolean cut) {
+                String part=text.marked();
+                if (part.isEmpty()) ui.note("Nothing to copy");
+                else {
+                    copied=part;
+                    if (cut) text.cutMarked();
+                }
+                text.unmark();sync();
+            }
+            private void leave() {
                 sync();
+                if (saved || (to.isEmpty() && body.isEmpty())) ui.back();
+                else ui.confirm("Discard changes?",ui::back);
+            }
+            private void saveMenu() {
                 ui.options(()->{
+                    option("As draft message",()->store(false));
+                    option("To folder",()->mail.pickFolder("Save to folder","",name->
+                            mail.save(name,to,to,body,System.currentTimeMillis(),true)));
+                    option("As template",()->mail.template(body));
+                });
+            }
+            private void sendingOptions() {
+                ui.menu("Sending options",()->{
+                    ui.layout(Ui.Layout.FOLDERS,"",null);
+                    for (String[] row:new String[][]{{"Message priority","Normal"},{"Delivery report","No"},
+                            {"Save sent message","Yes"},{"Message validity","Network default"},{"Message sent via","Text"}})
+                        ui.icon(null,row[0],row[1],()->ui.info(row[0],"Android and your carrier control this setting."));
+                });
+            }
+            private void options() {
+                sync();field().close();
+                ui.options(()->{
+                    if (focus==1 && text.marking()) {
+                        option("Cut marked",()->copy(true));
+                        option("Exit marking",text::unmark);
+                        return;
+                    }
                     option("Send",Message.this::send);
-                    option("Preview",()->ui.panel(new MessageView(ui,"Preview","","",body,"Send",
-                            ()->{ui.back();Message.this.send();},null,null)));
-                    option("Insert",()->templates(t->{focus=1;text.appendText(t);sync();}));
+                    ui.item("Preview",()->ui.panel(new MessageView(ui,"Preview","","",body,"Send",
+                            ()->{ui.back();ui.back();Message.this.send();},null,null)));
+                    if (focus!=2) option("Insert",()->templates(t->{focus=1;text.appendText(t);sync();}));
                     option("Add recipient",this::chooseNumber);
-                    option("Save draft",()->store(false));
-                    option("Clear field",()->{field().clear();sync();});
-                    option("Insert contact detail",()->browser.names("",v->{focus=1;text.appendText(v);sync();}));
-                    if (!id.isEmpty()) option("Delete draft",()->ui.confirm("Delete draft?",()->store(true)));
+                    option("Add subject",()->ui.info("Add subject","A subject requires multimedia messaging."));
+                    if (focus!=2) option("Clear field",()->{field().clear();sync();});
+                    if (focus==1) {
+                        option("Insert contact detail",()->browser.names("",v->{text.appendText(v);sync();}));
+                        option("Insert symbol",text::symbols);
+                        if (!copied.isEmpty()) option("Paste",()->{text.appendText(copied);sync();});
+                        option("Mark text",text::startMark);
+                        option("Mark all",text::markAll);
+                    }
+                    if (focus==0) option("Insert character",recipient::symbols);
+                    if (focus!=2) option("Writing language",this::pickLanguage);
+                    if (focus==1) option("Prediction options",()->ui.info("Prediction options","Multi-tap input only."));
+                    option("Change to multim.",()->ui.info("Multimedia message","MMS content is unavailable."));
+                    ui.item("Save message",this::saveMenu);
+                    ui.item("Sending options",this::sendingOptions);
+                    option("Exit editor",this::leave);
                 });
             }
             public boolean key(int k) {
                 sync();
                 if (k==KEYCODE_SOFT_LEFT) options();
+                else if (focus==1 && text.marking() && accept(k)) copy(false);
+                else if (focus==1 && text.marking() && exit(k)) text.unmark();
+                else if (focus==1 && text.marking()) { text.key(k); sync(); }
                 else if (k==KEYCODE_DPAD_DOWN || k==KEYCODE_DPAD_UP) {
                     close();
                     focus=Math.floorMod(focus+(k==KEYCODE_DPAD_DOWN?1:-1),3);
@@ -514,8 +508,7 @@ final class Comms {
                     else if (to.isEmpty()) chooseNumber();
                     else focus=1;
                 } else if (exit(k) && field().value().isEmpty()) {
-                    if (to.isEmpty() && body.isEmpty()) ui.back();
-                    else ui.confirm("Discard changes?",ui::back);
+                    leave();
                 } else {
                     if(focus==0 && k==KEYCODE_STAR) k=KEYCODE_PLUS;
                     if(focus==0 && k==KEYCODE_POUND) return true;
@@ -540,6 +533,7 @@ final class Comms {
         }
 
         void store(boolean delete) {
+            form.sync();
             if (!delete && to.isEmpty() && body.trim().isEmpty()) { ui.note("Empty message"); return; }
             if (!delete && body.length() > MAX_TEXT) { ui.note("Maximum " + MAX_TEXT + " characters"); return; }
             JSONArray list = drafts();
@@ -553,11 +547,13 @@ final class Comms {
             if (!delete) {
                 if (list.length() >= MAX_DRAFTS) { ui.note("Drafts full"); return; }
                 String key = id.isEmpty() ? UUID.randomUUID().toString() : id;
-                list.put(new JSONArray().put(key).put(to).put(body));
+                id=key;
+                list.put(new JSONArray().put(key).put(to).put(body).put(System.currentTimeMillis()));
+                form.saved=true;
             }
             ui.prefs().edit().putString(DRAFTS, list.toString()).apply();
-            ui.back();
-            ui.note(delete ? "Draft deleted" : "Draft saved");
+            if (delete) ui.back();
+            else ui.refresh();
         }
     }
 }

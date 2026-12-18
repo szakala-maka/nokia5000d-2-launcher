@@ -65,13 +65,14 @@ final class MessageView extends NokiaForm {
         visible=Math.max(1,(bottom-top-6)/21);
         first=Math.min(first,Math.max(0,lines.size()-visible));
         int shown=Math.min(visible,lines.size()-first);
-        int band=Math.min(bottom,top+(shown+1)*21);
+        int band=Math.min(bottom,top+Math.max(3,shown+1)*21);
         box(c,2,top+3,224,bottom-3,0xffdeebeb);
         box(c,5,bottom-3,221,bottom,0xffdeebeb);
         box(c,5,top,221,top+3,0xffd6e7e7);
         box(c,2,top+3,224,band,0xffd6e7e7);
         for (int i=0;i<shown;i++)
             ui.lcd(c,lines.get(first+i),MenuType.DETAIL,7,32+21*i,211,0xff000000,Paint.Align.LEFT);
+        if (title().equals("Text template") && lines.size()<=visible) return;
         int steps=Math.max(2,lines.size()-visible+1);
         int height=Math.max(12,(h-4)/steps),y=2+first*(h-4-height)/(steps-1);
         ui.art(c,"art/25.png",225,2,15,h-6);

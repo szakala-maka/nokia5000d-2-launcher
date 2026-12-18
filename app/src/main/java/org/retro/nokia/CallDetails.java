@@ -4,42 +4,33 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import static android.view.KeyEvent.*;
 
-/** A log entry keeps the number and timing visible while Options is open. */
+/** The log's View page shows the number under the name, with only Back labelled. */
 final class CallDetails extends NokiaForm {
-    private final String who,number,time,duration;
-    private final Runnable call,options;
-    private final int icon;
+    static final String PHONE = "art/665.png";
+    private final String number;
+    private final Runnable call;
 
-    CallDetails(Ui ui,String title,String who,String number,String time,String duration,
-                int icon,Runnable call,Runnable options) {
-        super(ui,title);
-        this.who=who;
-        this.number=number;
-        this.time=time;
-        this.duration=duration;
-        this.icon=icon;
-        this.call=call;
-        this.options=options;
+    CallDetails(Ui ui, String title, String number, Runnable call) {
+        super(ui, title);
+        this.number = number;
+        this.call = call;
     }
 
-    public String[] keys() { return new String[]{"Options",call==null?"":"Call","Back"}; }
+    public String[] keys() { return new String[]{"", "", "Back"}; }
 
     void render(Canvas c) {
-        int color=ui.ink();
-        ui.art(c,"art/"+icon+".png",0,6,24,24);
-        ui.lcd(c,who,MenuType.ROW,29,26,207,color,Paint.Align.LEFT);
-        if (!number.isEmpty() && !number.equals(who))
-            ui.lcd(c,number,MenuType.DETAIL,29,51,207,color,Paint.Align.LEFT);
-        ui.lcd(c,"Call time:",MenuType.DETAIL,4,80,224,color,Paint.Align.LEFT);
-        ui.lcd(c,time,MenuType.ROW,4,107,232,color,Paint.Align.LEFT);
-        ui.lcd(c,"Duration:",MenuType.DETAIL,4,141,224,color,Paint.Align.LEFT);
-        ui.lcd(c,duration,MenuType.ROW,4,168,232,color,Paint.Align.LEFT);
+        ui.art(c, PHONE, 3, 2, 24, 24);
+        // The 24 px menu font advances 13 pixels per digit.
+        for (int start = 0, y = 24; start < number.length() && y < h; start += 15, y += 28) {
+            String line = number.substring(start, Math.min(start + 15, number.length()));
+            ui.lcd(c, line, MenuType.ROW, 30, y, 195, ui.ink(), Paint.Align.LEFT);
+        }
+        scrollbar(c, 0, 1);
     }
 
     public boolean key(int key) {
         if (exit(key)) ui.back();
-        else if (key==KEYCODE_SOFT_LEFT) options.run();
-        else if ((accept(key) || key==KEYCODE_CALL) && call!=null) call.run();
+        else if (key == KEYCODE_CALL && call != null) call.run();
         return true;
     }
 }

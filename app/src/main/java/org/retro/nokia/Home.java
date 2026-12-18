@@ -16,6 +16,8 @@ public final class Home extends Activity implements Ui {
     static final class Row {
         final String icon, label, detail;
         final Runnable action;
+        Boolean checked;
+        String center;
         Row(String i, String l, String d, Runnable a) { icon=i; label=l; detail=d; action=a; }
     }
 
@@ -117,7 +119,7 @@ public final class Home extends Activity implements Ui {
         if (intent.hasCategory(Intent.CATEGORY_HOME)) home();
         else HandsetRoles.open(this,intent);
     }
-    @Override protected void onResume() { super.onResume(); foreground=true; screen.resume(); refresh(); idle(); }
+    @Override protected void onResume() { super.onResume(); foreground=true; menus.comms.monitor(true); screen.resume(); refresh(); idle(); }
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (screen!=null) {
@@ -128,7 +130,7 @@ public final class Home extends Activity implements Ui {
             }
         }
     }
-    @Override protected void onPause() { foreground=false; menus.profiles.stopStartup(); guard.pause(); menus.phone.pause(); cancelSpeed(); cancelRight(); cancelDigit(); screen.pause(); super.onPause(); }
+    @Override protected void onPause() { foreground=false; menus.comms.monitor(false); menus.profiles.stopStartup(); guard.pause(); menus.phone.pause(); cancelSpeed(); cancelRight(); cancelDigit(); screen.pause(); super.onPause(); }
     @Override protected void onDestroy() {
         while (!pages.isEmpty()) pages.pop().close();
         menus.close();
@@ -422,7 +424,7 @@ public final class Home extends Activity implements Ui {
             else switch (k) {
                 case KEYCODE_DPAD_CENTER: menus.main(); break;
                 case KEYCODE_CAMERA: menus.media.camera(); break;
-                case KEYCODE_CALL: if (!PhoneService.showCall()) menus.comms.log(); break;
+                case KEYCODE_CALL: if (!PhoneService.showCall()) menus.comms.recentCalls(); break;
                 case KEYCODE_STAR: menus.comms.dial("*"); break;
                 case KEYCODE_POUND: menus.comms.dial("#"); break;
                 default: return false;
@@ -462,6 +464,7 @@ public final class Home extends Activity implements Ui {
                 case KEYCODE_DPAD_LEFT: p.selected=(p.selected+n-1)%n; break;
                 default:return false;
             }
+            if (p.overlay) p.first=Math.max(p.selected-6,Math.min(p.first,p.selected));
         } else return false;
         screen.invalidate();
         return true;

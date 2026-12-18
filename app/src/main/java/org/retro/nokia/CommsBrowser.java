@@ -48,7 +48,60 @@ final class CommsBrowser {
         contacts = new ContactActions(ui, comms, () -> contactRevision++);
     }
 
+    private android.database.ContentObserver observer;
+    private CancellationSignal countToken;
+
+    void monitor(boolean enabled) {
+        if (countToken!=null) countToken.cancel();
+        if (observer!=null) {
+            ui.activity().getContentResolver().unregisterContentObserver(observer);
+            observer=null;
+        }
+        if (!enabled || !granted(Manifest.permission.READ_SMS)) {
+            comms.unread=0;
+            return;
+        }
+        smsRevision++; // Reload messages that changed while the observer was paused.
+        observer=new android.database.ContentObserver(new Handler(Looper.getMainLooper())) {
+            @Override public void onChange(boolean selfChange) {
+                if (observer!=this) return;
+                smsRevision++;
+                countUnread();
+            }
+        };
+        try {
+            ui.activity().getContentResolver().registerContentObserver(Sms.CONTENT_URI,true,observer);
+        } catch (RuntimeException unavailable) { observer=null; }
+        countUnread();
+    }
+
+    private void countUnread() {
+        if (worker.isShutdown()) return;
+        if (countToken!=null) countToken.cancel();
+        CancellationSignal token=countToken=new CancellationSignal();
+        Handler main=new Handler(Looper.getMainLooper());
+        Runnable timeout=token::cancel;
+        main.postDelayed(timeout,8000);
+        worker.execute(()->{
+            int total=0;
+            try (Cursor c=ui.activity().getContentResolver().query(Sms.Inbox.CONTENT_URI,
+                    new String[]{Sms._ID},Sms.READ+" = 0",null,null,token)) {
+                if (c!=null) total=c.getCount();
+            } catch (RuntimeException unavailable) { /* revoked or no provider */ }
+            main.removeCallbacks(timeout);
+            int unread=total;
+            main.post(()->{
+                if (worker.isShutdown() || token.isCanceled() || countToken!=token) return;
+                comms.unread=unread;
+                ui.refreshMenu("Messaging");
+                ui.refreshMenu("Inbox");
+                ui.repaint();
+            });
+        });
+    }
+
     void close() {
+        monitor(false);
         if (active != null) active.cancel();
         worker.shutdownNow();
     }
@@ -58,12 +111,7 @@ final class CommsBrowser {
     }
 
     private String date(long millis) {
-        var time=Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault());
-        var prefs=ui.prefs();
-        String day=DisplaySettings.formatDate(time.toLocalDate(),prefs.getString("display.order","DD MM YYYY"),
-                prefs.getString("display.separator","-"),false);
-        String pattern="12 h".equals(prefs.getString("clock","24 h"))?"hh:mm a":"HH:mm";
-        return day+" "+time.format(DateTimeFormatter.ofPattern(pattern,Locale.UK));
+        return CallHistory.date(ui,millis);
     }
 
     void saveContact(String number) {
@@ -295,9 +343,66 @@ final class CommsBrowser {
         boolean inbox = uri.equals(Sms.Inbox.CONTENT_URI);
         new Page(title, Manifest.permission.READ_SMS, "Messages", "Find message") {
             boolean unread;
+            // Keep selection scoped to the current provider page. Never batch-delete device SMS.
+            final HashSet<Long> marked=new HashSet<>();
+            Long restoreId;
+            @Override void go(int index) { restoreId=null; marked.clear(); super.go(index); }
+            @Override void beforeReload() {
+                Row current=selected();
+                if (current!=null) restoreId=current.message.id;
+            }
+            @Override void configure() {
+                if (result==null) return;
+                marked.removeIf(id->result.rows.stream().noneMatch(r->r.message.id==id));
+                if (restoreId!=null && ui instanceof Home home) {
+                    for (int i=0;i<result.rows.size();i++) {
+                        if (result.rows.get(i).message.id==restoreId) {
+                            home.page().selected=i;
+                            break;
+                        }
+                    }
+                    restoreId=null;
+                }
+            }
+            @Override void drawRow(Row row) {
+                if (marked.isEmpty()) { super.drawRow(row); return; }
+                long id=row.message.id;
+                ui.icon(row.icon,row.label,row.detail,()->{
+                    if (!marked.add(id)) marked.remove(id);
+                    ui.refresh();
+                });
+                if (ui instanceof Home h) h.page().rows.get(h.page().rows.size()-1).checked=marked.contains(id);
+            }
+            @Override boolean selectionActions(Row row) {
+                if (row==null || marked.isEmpty()) return false;
+                option("View message",row.open);
+                option("Save marked",()->{
+                    if (!granted(permission) || result==null) { ui.note("Access unavailable"); return; }
+                    List<MessageFolders.Copy> copies=new java.util.ArrayList<>();
+                    for (Row r:result.rows) {
+                        Message m=r.message;
+                        if (marked.contains(m.id)) copies.add(new MessageFolders.Copy(m.who,m.address,
+                                m.body,m.timestamp,!"Received".equals(m.state)));
+                    }
+                    comms.mail.pickFolder("Save to folder","",name->{
+                        if (granted(permission)) comms.mail.saveCopies(name,copies);
+                    });
+                });
+                option("Unmark all",()->{marked.clear();ui.refresh();});
+                return true;
+            }
+            @Override void trailingActions(Row row) {
+                if (row==null) return;
+                option("Mark",()->{marked.add(row.message.id);ui.refresh();});
+                option("Mark all",()->{
+                    if (result!=null) for (Row r:result.rows) marked.add(r.message.id);
+                    ui.refresh();
+                });
+            }
             @Override Layout layout() { return Layout.MESSAGES; }
             @Override String center() { return "Open"; }
             @Override void toolsForRow(Row row) {
+                if (row!=null && row.message!=null) row.message.actions(false);
                 if (row!=null) option("Open",row.open);
             }
 
@@ -331,7 +436,10 @@ final class CommsBrowser {
                             default -> 472;
                         };
                         message.who=names.computeIfAbsent(message.who,key->contactName(key,token));
-                        return new Row("art/"+icon+".png",message.who,detail,message.call(),message::open);
+                        String label=address.isEmpty()?MessageInfo.day(ui,timestamp):message.who;
+                        Row row=new Row("art/"+icon+".png",label,detail,message.call(),message::open);
+                        row.message=message;
+                        return row;
                     });
                 });
             }
@@ -376,38 +484,59 @@ final class CommsBrowser {
             return Comms.smsNumber(number)?()->comms.call(number):null;
         }
 
+        String heading() {
+            return address.isEmpty() && !body.trim().isEmpty()?Comms.preview(body):who;
+        }
+
         void open() {
             if (deleted || !granted(Manifest.permission.READ_SMS)) { ui.note("Access unavailable"); return; }
             String number=CommsDial.normalize(address);
             boolean reply="Received".equals(state) && Comms.smsNumber(number);
-            reader=new MessageView(ui,"Text message",who,time,body,reply?"Reply":"Forward",
+            reader=new MessageView(ui,heading(),"","",body,reply?"Reply":"Forward",
                     reply?()->comms.write(number):()->comms.forward(body),this::options,call());
             ui.panel(reader);
             if (unread && defaultSms()) markRead();
         }
 
         void option(String label,Runnable action) {
-            ui.item(label,()->{ ui.back(); if (!deleted && !reader.closed) action.run(); });
+            ui.item(label,()->{ ui.back(); if (!deleted && granted(Manifest.permission.READ_SMS)) action.run(); });
         }
 
         void options() {
             if (deleted) { ui.note("Message deleted"); return; }
-            ui.options(()->{
-                String number=CommsDial.normalize(address);
-                if (Comms.smsNumber(number)) option("Reply",()->comms.write(number));
-                option("Forward",()->comms.forward(body));
-                if (defaultSms() && ("Received".equals(state) || "Sent".equals(state)))
-                    option("Delete",()->ui.confirm("Delete this SMS?\n"+who+"\n"+time,this::delete));
-                option("Save message",()->comms.saveCopy(who,time,body));
-                if (call()!=null) {
-                    option("Call",call());
-                    option("Save contact",()->saveContact(number));
-                    option("Edit number",()->comms.dial(number));
-                    option("Find in contacts",()->names(number,null));
-                }
-                option("Message details",()->ui.info("Details",who+(who.equals(address)?"":"\n"+address)
-                        +"\n"+state+"\n"+time+"\n"+body.length()+" characters"+(unread?"\nUnread":"")));
-            });
+            ui.options(()->actions(true));
+        }
+
+        void actions(boolean opened) {
+            String number=CommsDial.normalize(address);
+            boolean incoming="Received".equals(state);
+            boolean reply=Comms.smsNumber(number);
+            if (incoming && reply) {
+                option("Reply",()->comms.write(number));
+                option("Reply as",()->ui.compact("Reply as",()->{
+                    ui.item("Text message",()->{ui.back();comms.write(number);});
+                    ui.disabled("Multimedia msg.");
+                }));
+            }
+            if (defaultSms() && (incoming || "Sent".equals(state)))
+                option("Delete",()->ui.confirm("Delete this SMS?\n"+who+"\n"+time,this::delete));
+            else ui.disabled("Delete");
+            if (call()!=null) option(incoming?"Call sender":"Call",call());
+            option("Use detail",()->comms.mail.details(body));
+            option("Forward",()->comms.forward(body));
+            option("Edit",()->comms.compose(incoming?"":reply?number:"",body));
+            option("Save message",()->comms.mail.pickFolder("Save to folder","",name->
+                    comms.mail.save(name,who,address,body,timestamp,!incoming)));
+            if (opened) option("Copy to Calendar",()->comms.mail.calendar(body));
+            option("Copy as template",()->comms.mail.template(body));
+            ui.item("Message details",()->MessageInfo.message(ui,who.equals(address)?who:who+"\n"+address,
+                    incoming,state,timestamp,body,""));
+            if (!opened) option("New message",comms::compose);
+            if (!opened && call()!=null) {
+                option("Save contact",()->saveContact(number));
+                option("Edit number",()->comms.dial(number));
+                option("Find in contacts",()->names(number,null));
+            }
         }
 
         private void delete() {
@@ -558,11 +687,24 @@ final class CommsBrowser {
     }
 
     void history(String title, int filter) {
-        new Page(title.equals("Call log")?"All calls":title, Manifest.permission.READ_CALL_LOG, "Call log", "Find call") {
+        boolean recent=title.equals("Recent calls");
+        CallHistory history=new CallHistory(ui,comms);
+        new Page(recent || title.equals("Call log")?"All calls":title, Manifest.permission.READ_CALL_LOG, "Call log", "Find call") {
             @Override Layout layout() { return Layout.CALLS; }
-            @Override String center() { return "Details"; }
+            @Override String center() { return "Call"; }
+            @Override void drawRow(Row row) {
+                super.drawRow(row);
+                if (row.call==null && ui instanceof Home h)
+                    h.page().rows.get(h.page().rows.size()-1).center="View";
+            }
             @Override void toolsForRow(Row row) {
-                if (row!=null && row.call!=null) option("Call",row.call);
+                if (row!=null && row.history!=null) row.history.options();
+            }
+            @Override void configure() {
+                if (ui instanceof Home home) {
+                    home.page().right=recent?"Exit":"Back";
+                    home.page().handle=k->k==KeyEvent.KEYCODE_DPAD_LEFT || k==KeyEvent.KEYCODE_DPAD_RIGHT;
+                }
             }
             @Override void tools() {
                 option("Filter calls", () -> ui.compact("Filter calls", () -> {
@@ -581,7 +723,7 @@ final class CommsBrowser {
 
             @Override void query(CancellationSignal token, HistoryQuery<Row> page) {
                 scan(token, Calls.CONTENT_URI, new String[]{Calls.NUMBER, Calls.NUMBER_PRESENTATION,
-                        Calls.DATE, Calls.DURATION, Calls.TYPE, Calls.CACHED_NAME},
+                        Calls.DATE, Calls.DURATION, Calls.TYPE, Calls.CACHED_NAME,Calls.NEW},
                         filter == 0 ? null : Calls.TYPE + " = ?",
                         filter == 0 ? null : new String[]{Integer.toString(filter)},
                         Calls.DATE + " DESC, " + Calls._ID + " DESC", page.takeOffset(), c -> {
@@ -592,30 +734,13 @@ final class CommsBrowser {
                             : number.isEmpty() ? "Unknown" : name.isEmpty() ? number : name;
                     if (!page.person(number, who)) return true;
                     return page.add(() -> {
-                        String time = date(c.getLong(2)), kind = direction(c.getInt(4));
-                        String duration = durationText(c.getLong(3));
-                        String details = who + (name.isEmpty() ? "" : "\n" + number) + "\n" + time + "\n" + duration;
-                        int icon=switch(c.getInt(4)) {
-                            case Calls.INCOMING_TYPE -> 460;
-                            case Calls.OUTGOING_TYPE -> 459;
-                            default -> 458;
-                        };
-                        String dial=CommsDial.normalize(number);
-                        Runnable call=dial.isEmpty()?null:()->comms.call(dial);
-                        return new Row("art/"+icon+".png",who,time,call,()->ui.panel(
-                                new CallDetails(ui,kind,who,number,time,duration,icon,call,
-                                        ()->ui.options(()->{
-                                            if (call!=null) {
-                                                ui.item("Call",()->{ui.back(); call.run();});
-                                                if (Comms.smsNumber(dial)) {
-                                                    ui.item("Send message",()->{ui.back(); comms.write(dial);});
-                                                    ui.item("Save contact",()->{ui.back(); saveContact(dial);});
-                                                }
-                                                ui.item("Edit number",()->{ui.back(); comms.dial(dial);});
-                                                ui.item("Find in contacts",()->{ui.back(); names(dial,null);});
-                                            }
-                                            ui.item("View",()->{ui.back(); ui.info(kind,details);});
-                                        }))));
+                        int type=c.getInt(4);
+                        CallHistory.Entry entry=history.entry(type,who,number,c.getLong(2),
+                                c.isNull(3)?-1:c.getLong(3),!name.isEmpty());
+                        String detail=type==Calls.MISSED_TYPE && c.getInt(6)!=0?"1":entry.detail();
+                        Row row=new Row(entry.icon(filter!=0),entry.label(),detail,entry.call(),entry.open());
+                        row.history=entry;
+                        return row;
                     });
                 });
             }
@@ -626,6 +751,8 @@ final class CommsBrowser {
         final String icon, label, detail;
         final Runnable call, open;
         ContactActions.Contact contact;
+        CallHistory.Entry history;
+        Message message;
         Runnable view;
 
         Row(String label, String detail, Runnable open) {
@@ -730,12 +857,17 @@ final class CommsBrowser {
 
         abstract void query(CancellationSignal token, HistoryQuery<Row> page);
         void tools() {}
+        void configure() {}
+        void beforeReload() {}
         void filterChanged() {}
         String icon(Row row) { return row.icon; }
         Layout layout() { return Layout.NORMAL; }
         String center() { return "Select"; }
         String heading() { return ""; }
         void toolsForRow(Row row) {}
+        void trailingActions(Row row) {}
+        boolean selectionActions(Row row) { return false; }
+        void drawRow(Row row) { ui.icon(icon(row),row.label,row.detail,row.open); }
         Row selected() {
             if (result==null || ui.selection()>=result.rows.size()) return null;
             return result.rows.get(ui.selection());
@@ -765,8 +897,11 @@ final class CommsBrowser {
 
         private void options() {
             Row row=selected();
-            ui.options(() -> {
+            Runnable menu=() -> {
+                if (selectionActions(row)) return;
                 boolean names = layout() == Layout.NAMES;
+                boolean early=layout()==Layout.CALLS || row!=null && row.message!=null;
+                if (early) toolsForRow(row);
                 if (names) option("Search",this::searchKeypad);
                 else if (prompt != null) {
                     option("Search", () -> ui.edit(prompt, search, InputType.TYPE_CLASS_TEXT, input -> {
@@ -778,13 +913,16 @@ final class CommsBrowser {
                 if (names) toolsForRow(row);
                 if (names && inline && row==null) return;
                 if (prompt != null && !search.isEmpty()) option("Clear search", this::clearSearch);
-                if (!names) toolsForRow(row);
+                if (!names && !early) toolsForRow(row);
                 tools();
                 if (result != null && result.more) option("Next page", () -> go(page + 1));
                 if (page > 0) option("Previous page", () -> go(page - 1));
                 if (page > 1) option("First page", () -> go(0));
                 if (layout()!=Layout.CARD) option("Refresh", () -> go(page));
-            });
+                trailingActions(row);
+            };
+            if (row!=null && row.message!=null) ui.compact(row.message.heading(),menu);
+            else ui.options(menu);
         }
 
         @Override public void run() {
@@ -797,6 +935,7 @@ final class CommsBrowser {
                 return;
             }
             if (revision != revision()) {
+                beforeReload();
                 revision = revision();
                 if (pending != null) pending.cancel();
                 result = null;
@@ -813,6 +952,7 @@ final class CommsBrowser {
                 }
                 ui.directory(inline?search:null,this::key,select);
             }
+            configure();
             ui.soft("Options", this::options, center());
             if (failed) ui.item("Access unavailable", "Try again", () -> go(page));
             else if (result == null) {
@@ -842,7 +982,7 @@ final class CommsBrowser {
                     } else if (search.isEmpty()) ui.item("No entries", "Refresh", () -> go(page));
                     else ui.item("No matches", "Clear search", () -> { search = ""; filterChanged(); go(0); });
                 }
-                for (Row row : result.rows) ui.icon(icon(row), row.label, row.detail, row.open);
+                for (Row row : result.rows) drawRow(row);
                 if (result.more) ui.item("Next page", "Page " + (page + 2), () -> go(page + 1));
                 if (page > 0) ui.item("Previous page", "Page " + page, () -> go(page - 1));
             }

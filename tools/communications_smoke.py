@@ -1,5 +1,5 @@
 """Use a dedicated emulator containing synthetic contacts, texts and calls only."""
-from smoke import adb, keys, shot
+from smoke import adb, has_icon, keys, shot
 from PIL import Image, ImageChops
 
 assert b'Nokia5000Preview' in adb('emu','avd','name')
@@ -40,21 +40,23 @@ press(back,back,back,7)
 frame("folders")
 press(2)
 templates=frame("templates")
-press(2,menu,2)
+press(down,menu,1)
 preview=frame("preview")
-press(back,"ESCAPE",back,back,back,ok,3,1)
+press(back,back,back,back,back,3,1)
 log=frame("history",2)
+# Only View via Options. Centre on a call row requests a call.
+assert any(has_icon(log,i,0,51) for i in (458,459,460)), "Wrong call list"
+press(menu)
+frame("log-options")
+press(down)
+if not has_icon(log,458,0,51):
+    press(down)
 press(ok)
 detail=frame("call-detail")
-press(back,back,back,back)
+assert has_icon(detail,665,3,48), "Missing phone number"
+press(back,back,back,back,back)
 frame("done")
 assert changed(names,person) and changed(inbox,reader) and changed(log,detail)
-def has_icon(frame,number,x,y):
-    image=Image.open("app/src/main/assets/art/%s.png"%number).convert("RGBA")
-    solid=[(a,b) for a in range(image.width) for b in range(image.height) if image.getpixel((a,b))[3]==255]
-    return len(solid)>20 and all(frame.getpixel((x+a,y+b))==image.getpixel((a,b))[:3] for a,b in solid)
-
-assert any(has_icon(log,i,0,51) and has_icon(detail,i,0,52) for i in (458,459,460)), "Wrong call screens"
 assert any(has_icon(inbox,i,0,51) for i in (469,470)), "Missing message envelope"
 assert has_icon(templates,590,0,51)
 assert new.getpixel((12,80))!=new.getpixel((12,87)), "New contact missing"
