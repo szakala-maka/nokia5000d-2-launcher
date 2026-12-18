@@ -19,9 +19,9 @@ Allow call and message notifications. Android 14 and later may also require **Fu
 * For an existing call, use its Android notification. The green key on standby also attempts to reopen the call. The call window blocks screenshots to keep caller details private.
 * **Names → Options** offers search, favourites and new contacts. Saving asks for confirmation. Editing affects one number and the associated name. Use Android's editor for linked accounts and other fields. **Log → All calls → Options** provides search and call filters. Lists load 24 entries per page.
 
-### Call screens in 0.15.0
+### Call screens
 
-Each pair shows the **03.50 EJ firmware on the left** and the **Android renderer on the right**. Both use a fictional caller. The firmware runs offline with simulated call events. On incoming calls the key that wakes the guest also opens Camera underneath. Android uses the current theme wallpaper to avoid exposing the preceding app or a private Gallery photo on the lock screen.
+Each pair shows the **03.50 EJ firmware on the left** and the **Android renderer on the right**. Both use a fictional caller. The Android examples use the 0.20.0 renderer and the [original menu glyphs](typography.md). The firmware runs offline with simulated call events. On incoming calls the key that wakes the guest also opens Camera underneath. Android uses the current theme wallpaper to avoid exposing the preceding app or a private Gallery photo on the lock screen.
 
 | State | Firmware and Android |
 | --- | --- |
@@ -35,9 +35,11 @@ Each pair shows the **03.50 EJ firmware on the left** and the **Android renderer
 | Connected options | ![Options](screens/call-options.png) |
 | Held | ![Held](screens/call-held.png) |
 
+The solid softkey masks agree across all 16 comparisons, including blank keys during volume and unmute notices. All 20 rows sampled across the four Options menus match at full text coverage. The solid black text masks also agree inside the tested caller, status and DTMF rectangles. The check excludes the moving progress strip and trailing Calling dots.
+
 The firmware selected templates 0x113E for incoming calls, 0x118B for outgoing calls and 0x0C38 for a connected call. The panels start at LCD rows 209, 204 and 214 respectively. The 12-pixel strip animates while ringing and dialling. The connected panel shows In call without the strip. Timing, colour quantisation, network, headset and battery indicators can differ. The timer, summary and photo positioning remain approximations. The Android layout extends vertically for tall screens.
 
-### In-call editors and volume in 0.16.0
+### In-call editors and volume
 
 The offline guest is on the left. The Android test app on the right renders the same fictional call with the production drawing code.
 
@@ -58,6 +60,8 @@ These additional Android examples show the optional timer and summary.
 ![Timer](screens/call-timer.png) ![Summary](screens/call-summary.png)
 
 See [offline call captures](firmware.md#offline-call-captures) for the firmware procedure. For Android, build the separate permission-free test app with `gradlew -I tools/phone-preview/preview.gradle :app:assembleDebug` and install the debug APK on a test device. Run `adb shell am start -S -W -n org.retro.nokia.fixture/org.retro.nokia.PhonePreview --ei scene 0`. Scenes 0 through 7 show incoming, outgoing, connected, muted, options, tone entry, held and summary. Scenes 9 through 12 show the timer, silence, incoming options and waiting. Scenes 13 through 18 show number entry, empty Send DTMF, volume, unmuted, marking and number options. The published call activity keeps screenshot protection enabled.
+
+With the separate test APK installed on Nokia5000Preview, run `python tools/phone-preview/check.py --capture emulator-5570 --output build/call-pairs`. This opens each fictional scene, checks the visible panel against `build/call-lcd` and saves the pairs. Omit `--capture` to recheck saved screens offline.
 
 The virtual Android modem checks covered incoming calls, answer by digit, silence, rejection, mute, unmute, tone entry, Menu and return, end and summary dismissal. A real network, physical keypad, simultaneous calls, headset audio and locked-device behavior still need testing.
 

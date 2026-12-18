@@ -1,11 +1,62 @@
 # RM-362 typography and English UI text
 
+## Original menu text in 0.20.0
+
+Each comparison shows **03.50 EJ firmware on the left, Android 0.19.0 in the middle and Android 0.20.0 on the right**. The emulator ran Blue Impressions. Android captures are from the signed APKs on the same 480 × 640 test device, sampled at the 240 × 320 LCD size. The operator, clock and battery depend on the device. The guest menu shows an ellipsis before its counter settles.
+
+![Main menu comparison](screens/type-menu.png)
+
+![Settings comparison](screens/type-settings.png)
+
+The signed app matched the solid text masks of 11 sampled labels, including Gallery, Apps., Profiles, the selection number and both Settings softkeys. Mean absolute RGB channel difference from the firmware fell from 2.54 to 1.40 on Menu and from 3.18 to 1.36 on Settings, on a 0–255 scale. The measurement includes all pixels from row 22 through 319. It includes the artwork and softkeys. Android blends partial coverage into its own canvas, so colour rounding at edges can still differ from the original RGB565 display.
+
+Across 46 additional Settings comparisons the mean difference fell from 3.99 to 2.82. All 46 moved closer to the firmware. These samples include all six branches in the [system settings checks](settings.md#system-settings). Security and Authority certificates retain the largest differences because the virtual Android SIM and trust store supply different data.
+
+The first image below shows the original negative bearing on the A in Access points and Activate. The second shows the corrected start position of Add new device at x = 28. Android retains an Options shortcut for system Bluetooth settings.
+
+![Access points comparison](screens/type-access-points.png)
+
+![Paired devices comparison](screens/type-paired.png)
+
+### Seven font roles
+
+The offline tool boots the original firmware, follows the font handles seen at `0x013D5412` and asks the original Thumb routine at `0x013F419F` for individual glyphs. Two independent runs produced identical metrics and masks for all 4,234 records. A separate trace checked 292 calls during normal screen drawing, covering 110 distinct glyphs. The launcher loads only a PNG and a compact metric table for these roles. It composes names, numbers, times and other changing text at runtime.
+
+| Role | Handle | Face | Glyph records | Example pen position |
+|---|---|---|---:|---|
+| Labelled grid | 0x1009 | CNDS | 736 | Centred at x = 37, 111 or 185, y = 125, 206 or 287 |
+| Title and side softkeys | 0x1411 | STSB | 752 | Title x = 2, y = 39. Keys y = 316 |
+| Centre softkey | 0x1811 | STSB | 752 | Centre x = 120, y = 315 |
+| List rows and in-call labels | 0x1801 | RGLR | 661 | First Settings row x = 48, y = 72 |
+| Detail and item number | 0x1401 | RGLR | 661 | Selection number ends at x = 239, y = 39 |
+| Small status time | 0x1001 | RGLR | 661 | Right edge x = 240, y = 16 |
+| Standby time | 0x1219 | DIGI | 11 | Start x = 195, y = 32 |
+
+The descriptor gives height, distance above the pen, width, mask type and signed left and right bearings. Each row packs two four-bit samples per byte with the high nibble first. Each glyph advances by its width plus both bearings. At the start of a line, a negative bearing adds a small inset. Including that inset when centring fixes the one-pixel difference seen in Answer, Activate and Add. Mid-word negative bearings remain intact. The Android drawing API in `MenuType` takes the row immediately below the guest pen as its baseline argument.
+
+The clock uses 10 pixels per digit and 5 for the colon. The independent [clock check](../tools/rm362/clock_lcd.py) sets seven times with simulated keys and hides the clock to obtain the background. Replaying the four-bit masks with the guest colour arithmetic matched all 7,560 RGB samples. That check covers the offline Blue Impressions clock. On Android the status test checks the actual time's five cells and the packed coverage of every digit.
+
+### Reproduce the comparison
+
+Use the [firmware workbench](firmware.md) dependencies and run `tools/earlier.py` to prepare your own 03.50 image and face tables. From the project root in PowerShell, run
+
+```powershell
+$env:PYTHONPATH="build/arm-tools;tools/rm362"
+.venv/Scripts/python.exe tools/rm362/font_lcd.py
+.venv/Scripts/python.exe tools/rm362/clock_lcd.py
+.venv/Scripts/python.exe tools/menu_fonts.py
+```
+
+The first tool writes LCD captures and seven JSON exports under `build/font-lcd`. The last packs `font/menu.png` and `font/menu.bin`. Neither the JSON files nor the firmware workbench is needed to build Android from the repository. For a signed-build comparison, follow [compare_type.py](../tools/compare_type.py) to preserve the old captures before the upgrade, then repeat the same Android key sequences. Use [the call preview](communications.md#call-screens) for fictional call states.
+
+## TrueType fallback and 05.45 extraction
+
 Run `.venv/Scripts/python.exe tools/typography.py` from the repository root.
 The only nonstandard dependency is Pillow. The input is the local
 `RM-362 v.05.45 5000/rm362__05.45.ppm_el` dated 11 December 2008.
 Its SHA-256 is `d6b418a4d7ac21fa93f44a428bee90a0bf0b65ed864e6990efaa852986e91607`.
 
-## Recovered fonts
+### Recovered 05.45 fonts
 
 The five VFNT resources are intact TrueType files. Each starts 64 bytes into
 its subchunk. All use 2,048 units per em. The script preserves the original
@@ -19,15 +70,14 @@ bytes and checks each table checksum and the whole-font sum `0xB1B0AFBA`.
 | STSB | Nokia Sans Title SemiBold S40 | 929 | 183,424 | app/src/main/assets/font |
 | SBNL | Nokia Sans Title SemiBold S40A | 1,199 | 382,496 | build/typography |
 
-Filenames use the tag followed by `.ttf`. The app packages 436,752 bytes of
-font data before compression. The OPTI subchunk maps code point ranges to
+Filenames use the tag followed by `.ttf`. These sizes describe the 05.45 extraction. Running `tools/typography.py` writes its three selected fonts directly to the asset directory. Run `tools/earlier.py` afterwards to stage the 03.50 files used by the launcher. Their combined size is 382,980 bytes before compression. They provide fallback and other text sizes. The OPTI subchunk maps code point ranges to
 faces. For example, it associates ASCII letters with CNDS, RGLR and STSB
 and only a subset with DIGI. SBNL covers additional scripts including Arabic.
 The extractor records per-face hashes, metrics and hinting ranges in
 `build/typography/report.json`. These files come from the supplied firmware.
 Check redistribution rights before publishing the fonts or an APK containing them.
 
-## Drawing on a 240 × 320 logical canvas
+## Drawing fallback text on a 240 × 320 logical canvas
 
 `NokiaFont(Context)` loads the three app assets once. Use `width(s, size, bold)`
 for layout and `draw(canvas, s, x, baseline, size, bold, color)` for a single
@@ -55,7 +105,7 @@ grayscale on the right. All five fonts' gasp tables request grayscale through
 8 pixels per em, grid fitting alone from 9 to 24 and both above 24. The Android
 renderer enables hinting and antialiasing to keep strokes legible across device
 scales. Rasterization, kerning and fallback for missing glyphs depend on Android.
-Original handset pixel output has not been verified.
+A line containing unsupported characters or combining marks goes through Android text shaping. The comparison above covers the seven fixed menu roles in the offline guest. Physical handset output remains unverified.
 
 ## English strings
 

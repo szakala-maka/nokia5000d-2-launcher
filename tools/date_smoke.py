@@ -1,4 +1,5 @@
 """Verify the Blue Impressions standby date and toggle on the dedicated AVD."""
+from menu_fonts import load, render
 from smoke import adb, keys, shot
 import time
 from PIL import Image, ImageChops
@@ -29,14 +30,8 @@ def mask(im):
 
 date=adb('shell','date "+%a %d-%m-%Y"').decode().strip()
 idle=restart("standby")
-expected=Image.new("L",(240,320))
-sheet=Image.open("app/src/main/assets/font/menu.png").getchannel("A")
-x=2
-for ch in date:
-    i=ord(ch)-32
-    l,t=i%16*32,4*193+i//16*32
-    expected.paste(255,(x-3,41,x+29,73),sheet.crop((l,t,l+32,t+32)))
-    x+=sheet.getpixel((i,5*193-1))
+expected=render(load()[4], date, 2, 64)
+assert len(mask(expected.convert("RGB"))) > 200
 assert mask(expected.convert('RGB')) <= mask(idle), date
 toggle("2")
 hidden=restart("date-hidden")

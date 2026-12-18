@@ -34,7 +34,7 @@ def has_icon(frame,number,x,y):
 def main():
     adb('shell','am','force-stop','org.retro.nokia')
     adb('shell','am','start','-W','-n','org.retro.nokia/.Home')
-    idle=shot('standby',5)
+    idle=shot('standby',11)
     assert b'org.retro.nokia' in adb('shell','dumpsys window | grep mCurrentFocus'), 'Launcher lost focus'
     keys('DPAD_CENTER')
     grid=shot('menu',3)

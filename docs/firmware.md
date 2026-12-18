@@ -30,7 +30,7 @@ The left capture shows the 03.50 Test mode boot. The right shows 05.45 Local mod
 
 ## Offline call captures
 
-The separate source tool `tools/rm362/call_lcd.py` boots the verified 03.50 EJ blue image and feeds fictional call events to the original applications. It has no connection to a modem or to Android. The in-memory no-SIM editor provides entry to the outgoing application. The tool supplies the normal call mode, fictional number 555 and connected or held state to the guest. The ARM code draws the LCD. In the incoming experiment the wake key also opens Camera underneath the panel. This explains the rotated text behind the incoming overlay in the [comparisons](communications.md#call-screens-in-0150).
+The separate source tool `tools/rm362/call_lcd.py` boots the verified 03.50 EJ blue image and feeds fictional call events to the original applications. It has no connection to a modem or to Android. The in-memory no-SIM editor provides entry to the outgoing application. The tool supplies the normal call mode, fictional number 555 and connected or held state to the guest. The ARM code draws the LCD. In the incoming experiment the wake key also opens Camera underneath the panel. This explains the rotated text behind the incoming overlay in the [comparisons](communications.md#call-screens).
 
 Use the source environment with Unicorn 2.1.4 and Pillow. Put the three extracted blue files under `build/0350` or pass the MCU location with `--mcu`. Each command starts a new cold boot and saves 240 by 320 PNGs under `build/call-lcd`.
 
@@ -138,7 +138,7 @@ $env:PYTHONPATH="build/arm-tools;tools/rm362"
 .venv/Scripts/python.exe tools/rm362/security_lcd.py
 ```
 
-All take the same route from standby with Return, Left, Return. Phone switch starts a search after Done. The model has no Bluetooth controller. Use `connect_lcd.py --pairing --output build/connect19/pairing` for the separate pairing prompt. The offline SIM and simulated headset affect which options are available. See the [paired screens](settings.md#system-settings-in-0190).
+All take the same route from standby with Return, Left, Return. Phone switch starts a search after Done. The model has no Bluetooth controller. Use `connect_lcd.py --pairing --output build/connect19/pairing` for the separate pairing prompt. The offline SIM and simulated headset affect which options are available. See the [paired screens](settings.md#system-settings).
 
 ## References
 

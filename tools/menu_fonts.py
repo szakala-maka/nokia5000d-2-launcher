@@ -1,51 +1,74 @@
-"""Make monochrome type for the menu from the recovered 03.50 fonts.
-
-Run after earlier.py. Each strip has 95 ASCII cells and a final row of
-advances. Metrics and weights were compared with the booted Blue Impressions UI.
-"""
+"""Pack the seven 03.50 guest font exports from tools/rm362/font_lcd.py."""
+import json
 from pathlib import Path
-from PIL import Image, ImageFont
+import struct
+from PIL import Image
 
-root = Path("app/src/main/assets/font")
-faces = [("CNDS",16), ("STSB",20), ("STSB",24), ("RGLR",24),
-         ("RGLR",20), ("RGLR",16), ("DIGI",26)]
-sheet = Image.new("L", (32*16, (32*6+1)*len(faces)))
-for index, (name,size) in enumerate(faces):
-    folder = Path("build/0350/typography") if name == "CNDS" else root
-    font = ImageFont.truetype(folder/(name+".ttf"), size, layout_engine=ImageFont.Layout.BASIC)
-    top = index*193
-    for i in range(95):
-        char = chr(i+32)
-        if name=="DIGI":
-            # Measured 03.50 standby, 09:00 occupies x=196..238, y=11..32.
-            if char not in "0123456789:":
-                continue
-            width=5 if char==":" else 10
-            glyph,offset=font.getmask2(char,mode="L",anchor="ls")
-            bitmap=Image.frombytes("L",glyph.size,bytes(glyph))
-            bitmap=bitmap.resize((width,glyph.size[1]),Image.Resampling.BOX)
-            # Snap the two-pixel strokes to the LCD, keeping the diagonal
-            # joints partially covered. The colon has two solid 3 x 4 dots.
-            for yy in range(bitmap.height):
-                for xx in range(width):
-                    alpha=bitmap.getpixel((xx,yy))
-                    if char==":" or yy in (*range(2,9),*range(13,20)):
-                        alpha=255 if alpha>=90 else 0
-                    elif yy in (0,21):
-                        alpha=255 if alpha>200 else alpha//2
-                    elif yy in (1,20):
-                        alpha=255 if alpha>170 else alpha//2
-                    bitmap.putpixel((xx,yy),alpha)
-            sheet.paste(bitmap,(32*(i%16)+3,top+32*(i//16)+24+offset[1]))
-            sheet.putpixel((i,top+192),width)
-            continue
-        glyph, offset = font.getmask2(char,mode="1",anchor="ls")
-        x, y = 3+offset[0], 24+offset[1]
-        assert x>=0 and y>=0 and x+glyph.size[0]<=32 and y+glyph.size[1]<=32
-        if glyph.size[1]:
-            bitmap = Image.frombytes("L",glyph.size,bytes(glyph))
-            sheet.paste(bitmap,(32*(i%16)+x,top+32*(i//16)+y))
-        sheet.putpixel((i,top+192),round(font.getlength(char,mode="1")))
-out = Image.new("RGBA",sheet.size,"white")
-out.putalpha(sheet)
-out.save(root/"menu.png", optimize=True)
+ROOT = Path("app/src/main/assets/font")
+RECORD = struct.Struct(">HHHBBBbB")  # code, x, y, width, height, top, left, advance
+COUNTS = (736, 752, 752, 661, 661, 661, 11)
+
+
+def build():
+    index = bytearray(b"LCD1")
+    tiles = []
+    x = y = row = 0
+    for face, count in enumerate(COUNTS):
+        data = json.loads(Path(f"build/font-lcd/face{face}.json").read_text("ascii"))
+        assert len(data) == count
+        index.extend(struct.pack(">H", count))
+        for char, (metrics, mask) in sorted(data.items()):
+            h, top, w, kind, left, right = struct.unpack(">BBBBbbxx", bytes.fromhex(metrics))
+            stride = (w + 1) // 2
+            assert kind == 7 and len(mask) == 2 * h * stride and w + left + right > 0
+            # The last low nibble of an odd-width row is padding.
+            alpha = bytes(int(mask[j*stride*2+i], 16)*17 for j in range(h) for i in range(w))
+            if x + w > 512:
+                x, y, row = 0, y + row, 0
+            index.extend(RECORD.pack(ord(char), x, y, w, h, top, left, w+left+right))
+            tiles.append((Image.frombytes("L", (w, h), alpha), (x, y)))
+            x += w
+            row = max(row, h)
+    sheet = Image.new("L", (512, y + row))
+    for image, xy in tiles:
+        sheet.paste(image, xy)
+    out = Image.new("RGBA", sheet.size, "white")
+    out.putalpha(sheet)
+    out.save(ROOT/"menu.png", optimize=True)
+    (ROOT/"menu.bin").write_bytes(index)
+    print(len(tiles), "glyphs", sheet.size)
+
+
+def load():
+    """Read the Android assets back for LCD regression checks."""
+    sheet = Image.open(ROOT/"menu.png").getchannel("A")
+    assert set(sheet.tobytes()) == set(range(0, 256, 17))
+    faces = []
+    with (ROOT/"menu.bin").open("rb") as stream:
+        assert stream.read(4) == b"LCD1"
+        for count in COUNTS:
+            assert int.from_bytes(stream.read(2), "big") == count
+            face = {}
+            for _ in range(count):
+                code, x, y, w, h, top, left, advance = RECORD.unpack(stream.read(RECORD.size))
+                assert x+w <= sheet.width and y+h <= sheet.height and advance > 0
+                face[chr(code)] = (sheet.crop((x, y, x+w, y+h)), top, left, advance)
+            assert len(face) == count
+            faces.append(face)
+        assert not stream.read()
+    return faces
+
+
+def render(face, text, x, pen):
+    mask = Image.new("L", (240, 320))
+    x += max(0, -face[text[0]][2])
+    for char in text:
+        glyph, top, left, advance = face[char]
+        mask.paste(255, (x+left, pen-top, x+left+glyph.width, pen-top+glyph.height), glyph)
+        x += advance
+    return mask
+
+
+if __name__ == "__main__":
+    build()
+    load()

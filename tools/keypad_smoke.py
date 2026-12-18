@@ -4,9 +4,9 @@ from PIL import ImageChops
 
 def body(image):
     w,h=image.size
-    # Standby clock digits extend down to the 33rd LCD row. Ignore the
+    # Standby clock digits extend through LCD y=33. Ignore the
     # live indicators when comparing screens across a minute boundary.
-    return image.crop((0,round(w*33/240),w,h))
+    return image.crop((0,round(w*34/240),w,h))
 
 def same(a,b):
     return not ImageChops.difference(body(a),body(b)).getbbox()
@@ -21,7 +21,7 @@ def same_editor(a,b):
     left,top,right,bottom=box
     scale=w/240
     return (right-left==round(scale) and bottom-top==round(27*scale)
-            and round(6*scale)<=left<round(40*scale) and top==round((157-33)*scale))
+            and round(6*scale)<=left<round(40*scale) and top==round((157-34)*scale))
 
 def press(*codes):
     keys(*(f'KEYCODE_{k}' if isinstance(k,int) else k for k in codes))

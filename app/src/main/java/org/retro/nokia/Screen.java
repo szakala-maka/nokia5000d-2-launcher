@@ -275,7 +275,7 @@ final class Screen extends View {
                 type.draw(c,title,MenuType.TITLE,2,40,204,ink,Paint.Align.LEFT);
                 if (!choosing && !page.rows.isEmpty() && page.layout!=Ui.Layout.NAMES && page.layout!=Ui.Layout.CARD && !page.title.equals("Notes") && !emptyNotice(page.rows.get(0))) type.draw(c,page.number!=null?page.number:
                         page.rows.get(page.selected).number!=null?page.rows.get(page.selected).number:Integer.toString(page.selected+1),
-                        MenuType.TITLE,238,40,32,ink,Paint.Align.RIGHT);
+                        MenuType.DETAIL,239,40,32,ink,Paint.Align.RIGHT);
                 if (page.panel!=null) {
                     if (!page.panel.inputMode().isEmpty()) {
                         String mode=page.panel.inputMode();
@@ -556,11 +556,12 @@ final class Screen extends View {
             }
             if (profiles) { // 0x130f
                 boolean transferIcon=page.markable || page.title.equals("Application types") ||
-                        page.title.equals("Phone switch") || page.title.equals("Data transfer");
+                        page.title.equals("Phone switch") || page.title.equals("Data transfer") ||
+                        page.title.equals("Paired devices");
                 boolean icon=transferIcon || (page.layout==Ui.Layout.SONGS && row.icon!=null) || ((page.title.equals("Navigation key") || page.title.equals("New note") || page.title.equals("Send") || page.title.equals("Create message") || page.title.equals("Bookmarks") ||
                         page.title.startsWith("Folder: ")) && row.icon!=null);
                 if (icon) image(c,row.icon,2,top+5,24,24);
-                int left=transferIcon?28:icon?29:page.title.equals("Access points")?3:2;
+                int left=transferIcon?28:icon?29:2;
                 type.draw(c,row.label,MenuType.ROW,left,top+23,222-left,color,Paint.Align.LEFT);
             } else if (folders) { // 0x17e3
                 boolean suite=row.icon!=null && row.icon.startsWith("icons/");
@@ -579,7 +580,7 @@ final class Screen extends View {
                 else label(c,row.label,left,top+25,size.equals("Large font")?28:18,true,color,222-left,false);
                 if (row.icon==null || page.layout==Ui.Layout.FOLDERS || page.title.equals("Organiser") || page.title.equals("Messaging"))
                     type.draw(c,row.detail,MenuType.DETAIL,222,top+48,172,color,Paint.Align.RIGHT);
-                else type.draw(c,row.detail,MenuType.DETAIL,50,top+48,172,color,Paint.Align.LEFT);
+                else type.draw(c,row.detail,MenuType.DETAIL,51,top+48,171,color,Paint.Align.LEFT);
             } else { // 0x1654 for icon and detail, with a single-line fallback
                 boolean icon=row.icon!=null && !row.icon.isEmpty();
                 int left=icon?47:7;

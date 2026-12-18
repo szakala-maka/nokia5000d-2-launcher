@@ -282,7 +282,7 @@ final class PhoneFace extends View {
             else end--;
         }
         String shown=digits.substring(start,end);
-        int x=230-type.measure(shown,MenuType.ROW);
+        int x=229-type.measure(shown,MenuType.ROW);
         int caret=x+type.measure(digits.substring(start,cursor),MenuType.ROW);
         int y=h-43;
         type.draw(c,shown,MenuType.ROW,x,y,218,Color.BLACK,LEFT);
@@ -326,7 +326,7 @@ final class PhoneFace extends View {
         } else {
             String title=page==Page.SIM?"Select SIM":page==Page.WAIT?"Send more tones?":"Audio output";
             type.draw(c,title,MenuType.TITLE,2,40,210,ink,LEFT);
-            type.draw(c,Integer.toString(selected+1),MenuType.TITLE,238,40,26,ink,RIGHT);
+            type.draw(c,Integer.toString(selected+1),MenuType.DETAIL,239,40,26,ink,RIGHT);
         }
         int first=Math.max(0,selected-count+1);
         for (int j=0;j<count;j++,y+=rh) {

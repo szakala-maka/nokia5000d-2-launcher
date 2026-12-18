@@ -66,9 +66,9 @@ The following pairs show firmware on the left and Android on the right.
 ![Unlock hint](screens/compare-set-help.png)
 ![Set delay](screens/compare-set-delay.png)
 
-## System settings in 0.19.0
+## System settings
 
-Each comparison shows the original 03.50 EJ LCD on the left and the Android app on the right. Android has a virtual SIM and its own clock, network indicators and certificate list. The offline Nokia has no SIM. Some font edges and icon scaling differ. Extra Options and Android softkeys provide access to system controls.
+Each comparison below shows the original 03.50 EJ LCD on the left and Android 0.20.0 on the right. See [the text comparison](typography.md) for the previous release and the measurements. Android has a virtual SIM and its own clock, network indicators and certificate list. The offline Nokia has no SIM. Some font edges and icon scaling differ. Extra Options and Android softkeys provide access to system controls.
 
 ### Sync and backup
 
