@@ -193,12 +193,18 @@ final class Media {
 
     void camera() { capture(false); }
 
-    private void capture(boolean video) {
+    void capture(boolean video) {
         ui.launch(new Intent(ui.activity(),CameraActivity.class).putExtra("video",video));
     }
 
     void radio() {
         show(new NokiaRadio(this));
+    }
+
+    void stations() {
+        NokiaRadio radio=new NokiaRadio(this);
+        radio.openStations=true;
+        show(radio);
     }
 
     void radioApps() {

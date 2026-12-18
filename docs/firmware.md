@@ -28,6 +28,24 @@ The left capture shows the 03.50 Test mode boot. The right shows 05.45 Local mod
 
 ![03.50 Test mode](screens/firmware-test.png) ![05.45 Local mode](screens/firmware-local.png)
 
+## Offline call captures
+
+The separate source tool `tools/rm362/call_lcd.py` boots the verified 03.50 EJ blue image and feeds fictional call events to the original applications. It has no connection to a modem or to Android. The in-memory no-SIM editor provides entry to the outgoing application. The tool supplies the normal call mode, fictional number 555 and connected or held state to the guest. The ARM code draws the LCD. In the incoming experiment the wake key also opens Camera underneath the panel. This explains the rotated text behind the incoming overlay in the [comparisons](communications.md#call-screens-in-0150).
+
+Use the source environment with Unicorn 2.1.4 and Pillow. Put the three extracted blue files under `build/0350` or pass the MCU location with `--mcu`. Each command starts a new cold boot and saves 240 by 320 PNGs under `build/call-lcd`.
+
+```powershell
+python tools/rm362/call_lcd.py outgoing
+python tools/rm362/call_lcd.py hold
+python tools/rm362/call_lcd.py silence
+python tools/rm362/call_lcd.py answer-options
+python tools/rm362/call_lcd.py waiting
+```
+
+The guest receives incoming events 0x0103 followed by 0x0105 or 0x0106. Outgoing and connected applications receive matching 0x010E and 0x010F data. Calls use the original dispatch return site at 0x014DD364. This verifies rendering and some key actions only. The model can reset during further transitions such as call release. There is no live SIM or call audio.
+
+For the Android half, save full 480 by 640 fixture screenshots named by scene number in `build/phone-preview`, e.g. `0.png`. Run `python tools/phone-preview/check.py --output build/call-pairs` to check the nine panels and make side-by-side images. The error thresholds allow for timing, glyph rasterisation and colour conversion. The check excludes the operator, wallpaper and softkeys. Review the pairs for wording and control order.
+
 ## What executes
 
 The A2 loader applies the DCT4 word transform, pins both MCU builds by SHA-256 and starts execution at the big-endian ARM branch at `0x01000100` targeting `0x01080000`. Guest code initializes hardware, sets up vectors, issues flash commands, starts tasks and sends pixels through the LCD ports. Flash writes are discarded on each cold boot. There is no phone connection or firmware flashing.

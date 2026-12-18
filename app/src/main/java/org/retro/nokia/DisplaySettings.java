@@ -48,7 +48,7 @@ final class DisplaySettings {
         });
     }
 
-    private void saver() {
+    void saver() {
         a.compact("Screen saver",()->{
             for (String type:new String[]{"Image","Slide set","Video clip","Analogue clock","Digital clock",
                     "Graphic downloads","Time-out","Off"}) {
@@ -124,7 +124,10 @@ final class DisplaySettings {
             index=Math.max(0,ui.prefs().getInt("display.colour",0));
         }
         static int ink(Home a,int fallback) {
-            int i=a.prefs().getInt("display.colour",-1);
+            return ink(a.prefs(),fallback);
+        }
+        static int ink(android.content.SharedPreferences prefs,int fallback) {
+            int i=prefs.getInt("display.colour",-1);
             return i<0?fallback:COLOURS[i];
         }
         public String[] keys() { return new String[]{"Default","Select","Back"}; }

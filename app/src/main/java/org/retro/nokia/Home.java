@@ -41,10 +41,32 @@ public final class Home extends Activity implements Ui {
     NokiaFont font;
     Screen screen;
     Menus menus;
+    Keyguard guard;
+    private int speedKey=-1;
+    private Runnable speedHold;
+    private void cancelSpeed() {
+        if (speedHold!=null) screen.removeCallbacks(speedHold);
+        speedHold=null;
+        speedKey=-1;
+    }
+    private void speed(int code,int digit) {
+        Page dial=page();
+        String key=Integer.toString(digit);
+        speedKey=code;
+        speedHold=()->{
+            cancelSpeed();
+            if (page()==dial && dial.panel instanceof CommsDial d && d.only(key)) {
+                back();
+                menus.comms.holdSpeed(key);
+            }
+        };
+        screen.postDelayed(speedHold,ViewConfiguration.getLongPressTimeout());
+    }
     private SharedPreferences prefs;
     private Consumer<Uri> picked;
     private Runnable granted;
     int shortcut=-1;
+    Page returnFromCall;
     private int rightKey=-1;
     private boolean held;
     private Runnable pendingDigit;
@@ -66,6 +88,7 @@ public final class Home extends Activity implements Ui {
         super.onCreate(state);
         prefs=getSharedPreferences("s40",MODE_PRIVATE);
         font=new NokiaFont(this);
+        guard=new Keyguard(this);
         menus=new Menus(this);
         screen=new Screen(this);
         setContentView(screen);
@@ -94,12 +117,18 @@ public final class Home extends Activity implements Ui {
         if (intent.hasCategory(Intent.CATEGORY_HOME)) home();
         else HandsetRoles.open(this,intent);
     }
-    @Override protected void onResume() { super.onResume(); foreground=true; screen.resume(); refresh(); }
+    @Override protected void onResume() { super.onResume(); foreground=true; screen.resume(); refresh(); idle(); }
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (!focused && screen!=null) cancelRight();
+        if (screen!=null) {
+            if (!focused) { cancelRight(); cancelSpeed(); menus.phone.pause(); guard.pause(); }
+            else {
+                idle();
+                menus.profiles.startup(getIntent());
+            }
+        }
     }
-    @Override protected void onPause() { foreground=false; cancelRight(); cancelDigit(); screen.pause(); super.onPause(); }
+    @Override protected void onPause() { foreground=false; menus.profiles.stopStartup(); guard.pause(); menus.phone.pause(); cancelSpeed(); cancelRight(); cancelDigit(); screen.pause(); super.onPause(); }
     @Override protected void onDestroy() {
         while (!pages.isEmpty()) pages.pop().close();
         menus.close();
@@ -171,20 +200,27 @@ public final class Home extends Activity implements Ui {
         screen.invalidate();
     }
     public void home() {
+        returnFromCall=null;
         cancelDigit();
         shortcut=-1;
         screen.wake(); screen.finishOpening();
         while (!pages.isEmpty()) pages.pop().close();
         screen.armSaver();
         refresh();
+        idle();
     }
     public void back() {
         if (pages.isEmpty()) return;
         cancelDigit();
         Page p=pages.pop();
         p.close();
+        if (returnFromCall==p) {
+            returnFromCall=null;
+            PhoneService.showCall();
+        }
         screen.armSaver();
         refresh();
+        idle();
     }
     @Override public void onBackPressed() { key(KEYCODE_SOFT_RIGHT); }
     public void note(String text) { screen.note(text); }
@@ -255,6 +291,7 @@ public final class Home extends Activity implements Ui {
         rightKey=-1;
     }
     @Override public boolean onKeyUp(int code,KeyEvent e) {
+        if (code==speedKey) { cancelSpeed(); return true; }
         if (code==rightKey) {
             cancelRight();
             if (!held && !e.isCanceled()) key(KEYCODE_SOFT_RIGHT);
@@ -263,6 +300,13 @@ public final class Home extends Activity implements Ui {
         return super.onKeyUp(code,e);
     }
     @Override public boolean onKeyDown(int code,KeyEvent e) {
+        if (speedKey>=0) {
+            if (speedKey==code && e.getRepeatCount()>0) {
+                if (e.isLongPress()) speedHold.run();
+                return true;
+            }
+            cancelSpeed();
+        }
         if (code==KEYCODE_BACK || code==KEYCODE_F2 || code==KEYCODE_SOFT_RIGHT) {
             if (e.getRepeatCount()==0 && rightKey<0) {
                 rightKey=code;
@@ -299,7 +343,11 @@ public final class Home extends Activity implements Ui {
         }
         if (e.getRepeatCount()>0 && (k==KEYCODE_DPAD_CENTER || k==KEYCODE_SOFT_LEFT ||
             k==KEYCODE_CALL || (k>=KEYCODE_0 && k<=KEYCODE_9) || k==KEYCODE_STAR || k==KEYCODE_POUND)) return true;
-        if (key(k)) return true;
+        boolean hold=page()==null && k>=KEYCODE_2 && k<=KEYCODE_9 && e.getRepeatCount()==0;
+        if (key(k)) {
+            if (hold && page()!=null && page().panel instanceof CommsDial) speed(code,k-KEYCODE_0);
+            return true;
+        }
         Page page=page();
         if (page!=null && page.panel instanceof Comms.Composer composer && e.isPrintingKey()
                 && !e.isAltPressed() && !e.isCtrlPressed() && composer.type(e.getUnicodeChar())) return true;
@@ -307,10 +355,21 @@ public final class Home extends Activity implements Ui {
                 && !e.isAltPressed() && !e.isCtrlPressed() && editor.type(e.getUnicodeChar())) return true;
         return super.onKeyDown(code,e);
     }
+    private void idle() {
+        guard.arm();
+        menus.phone.idle();
+    }
     boolean key(int k) {
+        try { return handleKey(k); }
+        finally { idle(); }
+    }
+    private boolean handleKey(int k) {
+        menus.profiles.stopStartup();
         if (screen.wake()) return true;
         screen.finishOpening();
         Page p=page();
+        if (p==null && guard.press(k)) return true;
+        if (p!=null && p.main && k==KEYCODE_STAR && pendingDigit==null) { guard.lock(); return true; }
         boolean wrap=p!=null && p.panel==null && !p.rows.isEmpty() &&
                 ((k==KEYCODE_DPAD_UP && p.selected==0) ||
                  (k==KEYCODE_DPAD_DOWN && p.selected==p.rows.size()-1));
@@ -342,22 +401,19 @@ public final class Home extends Activity implements Ui {
             if (k==KEYCODE_DPAD_CENTER) { menus.shortcut(index); return true; }
             if (k==KEYCODE_SOFT_RIGHT || k==KEYCODE_DPAD_DOWN || k==KEYCODE_DPAD_UP || k==KEYCODE_SOFT_LEFT) return true;
         }
-        if (k==KEYCODE_SOFT_RIGHT && p!=null && p.main) { home(); return true; }
+        if (k==KEYCODE_SOFT_RIGHT && p!=null && p.main) {
+            if (p==returnFromCall) back(); else home();
+            return true;
+        }
         if (k==KEYCODE_SOFT_RIGHT && (p==null || p.panel==null)) k=KEYCODE_BACK;
         int digit=k-KEYCODE_0;
         if (p==null) {
             if (digit>=0 && digit<=9) menus.comms.dial(""+digit);
+            else if (k==KEYCODE_DPAD_DOWN && get("active","Off").equals("On")) shortcut=0;
+            else if (StandbyKeys.slot(k)>=0) menus.standby.press(k);
             else switch (k) {
                 case KEYCODE_DPAD_CENTER: menus.main(); break;
-                case KEYCODE_SOFT_LEFT: menus.goTo(); break;
-                case KEYCODE_BACK: menus.comms.names(); break;
-                case KEYCODE_DPAD_UP: menus.apps(); break;
-                case KEYCODE_DPAD_DOWN:
-                    if (get("active","Off").equals("On")) shortcut=0;
-                    else menus.comms.names();
-                    break;
-                case KEYCODE_DPAD_LEFT: menus.comms.compose(); break;
-                case KEYCODE_DPAD_RIGHT: case KEYCODE_CAMERA: menus.media.camera(); break;
+                case KEYCODE_CAMERA: menus.media.camera(); break;
                 case KEYCODE_CALL: if (!PhoneService.showCall()) menus.comms.log(); break;
                 case KEYCODE_STAR: menus.comms.dial("*"); break;
                 case KEYCODE_POUND: menus.comms.dial("#"); break;

@@ -11,16 +11,22 @@ final class OrgTimePicker extends OrgPanel {
     private final IntConsumer save, system;
     private int field;
     private boolean typing;
+    private final boolean delay;
 
     OrgTimePicker(Ui ui, String title, int value, boolean duration, IntConsumer save) {
         this(ui,title,value,duration,save,null);
     }
 
     OrgTimePicker(Ui ui,String title,int value,boolean duration,IntConsumer save,IntConsumer system) {
+        this(ui,title,value,duration,save,system,false);
+    }
+
+    OrgTimePicker(Ui ui,String title,int value,boolean duration,IntConsumer save,IntConsumer system,boolean delay) {
         super(ui, title);
+        this.delay=delay;
         this.system=system;
         this.save = save;
-        limits = duration ? new int[]{100, 60, 60} : new int[]{24, 60};
+        limits = duration ? new int[]{100, 60, 60} : new int[]{delay?60:24, 60};
         values = new int[limits.length];
         for (int i = values.length - 1; i >= 0; i--) {
             values[i] = value % limits[i];
@@ -44,7 +50,7 @@ final class OrgTimePicker extends OrgPanel {
         String dir="themes/"+ui.prefs().getString("theme","Blue Impressions")+"/";
         ui.art(c,dir+"popup.png",0,y,240,131);
         ui.lcd(c,title(),MenuType.ROW,10,y+29,218,0xff000000,android.graphics.Paint.Align.LEFT);
-        ui.lcd(c,values.length==3?"HH:MM:SS":"HH:MM",MenuType.DETAIL,120,y+85,220,
+        ui.lcd(c,values.length==3?"HH:MM:SS":delay?"MM:SS":"HH:MM",MenuType.DETAIL,120,y+85,220,
                 0xff000000,android.graphics.Paint.Align.CENTER);
         for (int i=0;i<values.length;i++) {
             int x=(values.length==3?70:88)+i*35;
@@ -62,7 +68,7 @@ final class OrgTimePicker extends OrgPanel {
         if (accept(k) || clock) {
             int result = 0;
             for (int v : values) result = result * 60 + v;
-            if (values.length == 3 && result == 0) {
+            if ((values.length == 3 || delay) && result == 0) {
                 ui.note("Enter a duration");
                 return true;
             }

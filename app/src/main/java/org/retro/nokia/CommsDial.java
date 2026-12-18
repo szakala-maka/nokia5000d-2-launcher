@@ -64,6 +64,8 @@ final class CommsDial implements Ui.Panel {
         }
     }
 
+    boolean only(String value) { return number.equals(value); }
+
     void clear() { number=""; cursor=0; ui.refresh(); }
 
     private void insert(char ch) {

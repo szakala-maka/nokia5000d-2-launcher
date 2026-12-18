@@ -1,6 +1,6 @@
 # Camera and Gallery
 
-Right on standby opens the camera. You can also use **Menu > Media > Camera** or **Video**. Camera access is optional. The Android system camera is available from Options on supported phones.
+Up on standby opens the camera by default. You can also use **Menu > Media > Camera** or **Video**. Camera access is optional. The Android system camera is available from Options on supported phones.
 
 The original 03.50 firmware reached Camera on standby in the Windows workbench. Its viewfinder was rotated for landscape use. This launcher adapts the layout to the Qin keypad in portrait and uses Android camera hardware. The screens below show a synthetic test scene from the Android emulator.
 

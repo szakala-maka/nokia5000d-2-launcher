@@ -43,6 +43,10 @@ final class Organiser {
         return OrgTimePicker.clock(alarm.get(Calendar.HOUR_OF_DAY)*60+alarm.get(Calendar.MINUTE));
     }
 
+    void stopwatch() { watch.open(); }
+    void tasks() { new Entries(Kind.TASK,null).open(); }
+    void newTask() { new Entries(Kind.TASK,null).edit(null); }
+    void notes() { new Entries(Kind.NOTE,null).open(); }
     void calendar() {
         ui.panel(new OrgCalendar(ui, date -> new Entries(Kind.EVENT, date).open(),
                 (date,hour) -> new Entries(Kind.EVENT,date).makeNote(hour),

@@ -114,6 +114,18 @@ final class Comms {
         });
     }
 
+    void recipients() { browser.recipients(); }
+
+    void holdSpeed(String key) {
+        String number=ui.prefs().getString("comms.speed."+key,"");
+        if (number.isEmpty()) { speedDial(key); return; }
+        if (CallSettings.speed(ui.activity())) call(number);
+        else ui.confirm("Speed dialling off. Activate it now?",()->{
+            ui.prefs().edit().putString("call.speed","On").apply();
+            call(number);
+        });
+    }
+
     void speedDial(String key) {
         ui.menu("Speed dial " + key, () -> {
             String pref = "comms.speed." + key;
@@ -240,7 +252,7 @@ final class Comms {
         });
     }
 
-    private void instantMessages() {
+    void instantMessages() {
         ui.menu("IMs", () -> {
             ui.item("Android messages", this::openMessages);
             ui.item("Share text", "Choose an app", () -> ui.edit("Message", "", InputType.TYPE_CLASS_TEXT,
@@ -253,7 +265,7 @@ final class Comms {
         });
     }
 
-    private void voiceMessages() {
+    void voiceMessages() {
         ui.menu("Voice messages", () -> {
             ui.item("Open dialler", () -> dial(""));
             ui.item("Voice mailbox no.", () -> dial(""));

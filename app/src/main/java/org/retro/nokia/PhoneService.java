@@ -80,7 +80,12 @@ public final class PhoneService extends InCallService {
         if (current==this) {
             current=null;
             notifications.clear();
-            if (screen!=null) screen.finish();
+            // Normal Telecom unbind can precede dismissal of an already visible,
+            // duration-only summary. Losing the dialler role still closes it.
+            if (screen!=null) {
+                if (screen.page!=PhoneActivity.Page.SUMMARY || !isDialler()) screen.finish();
+                else screen.service=null;
+            }
             screen=null;
         }
     }

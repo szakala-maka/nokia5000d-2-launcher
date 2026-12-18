@@ -23,17 +23,21 @@ final class WebMenu {
     void open() {
         a.menu("Web",()->{
             a.icon("art/314.png","Nokia.com","",()->visit(NOKIA));
-            a.icon("art/306.png","Home","",()->visit(a.get("url",NOKIA)));
-            a.icon("art/268.png","Bookmarks","",()->new WebBookmarks(a,this::visit).open());
+            a.icon("art/306.png","Home","",this::homepage);
+            a.icon("art/268.png","Bookmarks","",this::bookmarks);
             a.icon("art/303.png","Go to address","",()->a.edit("Enter address","",URI,this::visit));
-            a.icon("art/311.png","Last web addr.","",()->{
-                if (lastAddress==null) a.note("Web address not available");
-                else visit(lastAddress);
-            });
+            a.icon("art/311.png","Last web addr.","",this::last);
             a.icon("art/323.png","Web settings","",this::settings);
             a.icon("art/297.png","Clear the cache","",()->a.info("Clear the cache",
                     "Open your Android browser's privacy settings to clear cached files. The launcher has no web cache."));
         });
+    }
+
+    void homepage() { visit(a.get("url",NOKIA)); }
+    void bookmarks() { new WebBookmarks(a,this::visit).open(); }
+    void last() {
+        if (lastAddress==null) a.note("Web address not available");
+        else visit(lastAddress);
     }
 
     private void visit(String input) {

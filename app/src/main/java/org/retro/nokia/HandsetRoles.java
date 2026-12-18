@@ -99,7 +99,26 @@ final class HandsetRoles {
         String action=i.getAction();
         Comms comms=home.menus.comms;
         Uri uri=i.getData();
-        if (Intent.ACTION_DIAL.equals(action) || (Intent.ACTION_VIEW.equals(action) && "tel".equals(i.getScheme()))) {
+        if ("org.retro.nokia.CALL_MENU".equals(action)) {
+            PhoneService phone=PhoneService.current();
+            if (phone==null || phone.primary()==null) return;
+            String screen=i.getStringExtra("screen");
+            if (screen==null) return;
+            Home.Page prior=home.page();
+            switch (screen) {
+                case "menu" -> home.menus.main();
+                case "contacts" -> comms.contacts();
+                case "dial" -> comms.dial("");
+                case "calendar" -> home.menus.org.calendar();
+                case "compose" -> comms.compose();
+                case "lock" -> home.guard.lock();
+                case "message" -> {
+                    String number=PhoneService.number(phone.primary());
+                    if (Comms.smsNumber(number)) comms.write(number);
+                }
+            }
+            if (home.page()!=prior) home.returnFromCall=home.page();
+        } else if (Intent.ACTION_DIAL.equals(action) || (Intent.ACTION_VIEW.equals(action) && "tel".equals(i.getScheme()))) {
             if (uri!=null && !"tel".equals(i.getScheme())) return;
             if (uri==null && PhoneService.showCall()) return;
             if (uri==null && home.page()!=null && home.page().panel instanceof CommsDial) return;

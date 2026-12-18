@@ -47,9 +47,9 @@ def main():
     assert len(titles)==9, 'Repeated submenu titles'
     keys('KEYCODE_7','KEYCODE_5','KEYCODE_2','PLUS','KEYCODE_3','EQUALS')
     shot('calculator')
-    keys('ESCAPE','BACK','BACK','DPAD_UP')
+    keys('ESCAPE','BACK','KEYCODE_8','KEYCODE_3')
     shot('android')
-    keys('BACK','KEYCODE_1','KEYCODE_2','KEYCODE_3')
+    keys('BACK','BACK','BACK','KEYCODE_1','KEYCODE_2','KEYCODE_3')
     shot('dial')
     assert adb('shell','pidof','org.retro.nokia').strip()
     print('Inspect the screenshots in',folder)

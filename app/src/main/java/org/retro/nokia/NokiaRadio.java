@@ -33,7 +33,9 @@ final class NokiaRadio extends NokiaMediaPanel {
     public boolean fullScreen() { return true; }
     public String[] keys() { return new String[]{"Options", "", "Back"}; }
 
+    boolean openStations;
     void begin() {
+        if (openStations) { stationList(); return; }
         if (!prefs.getBoolean(ASKED, false)) ui.panel(new Search());
     }
 
@@ -117,6 +119,10 @@ final class NokiaRadio extends NokiaMediaPanel {
 
     private void stations() {
         ui.back();
+        stationList();
+    }
+
+    private void stationList() {
         ui.compact("Stations", () -> {
             ArrayList<Integer> slots = new ArrayList<>();
             for (int i = 1; i <= RadioDial.SLOTS; i++) {

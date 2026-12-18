@@ -26,7 +26,8 @@ The launcher is designed for a physical keypad like the Qin F22. Version 0.4.0 r
 | From | Action |
 |---|---|
 | Standby | Centre opens Menu. Left softkey opens Go to. Right softkey opens Names |
-| Standby | Up opens Android apps. Left writes a message. Right opens the camera. Digits start dialling |
+| Standby | Up opens Camera. Down opens Names. Left writes a message. Right opens Calendar. Digits start dialling |
+| Keypad lock | Press Centre then * on standby. Repeat to unlock. The Android screen lock stays separate |
 | Active standby | Down focuses the shortcut bar. Left and Right move. Centre opens. Back leaves the bar |
 | Main menu or lists | D-pad moves. Centre selects. Press 1 to 9 for numbered entries |
 | Softkeys | Menu or F1 is the left softkey. Back or F2 performs the displayed right action |
@@ -40,7 +41,7 @@ Settings includes nine bundled themes and custom wallpaper. New installations us
 
 Standby shows the weekday and date below the operator. To show or hide it, choose **Menu → Settings → Date and time → Date and time format → Date → Date on standby scr.** The date order and separator are in the same Date menu.
 
-The Applications screen has Games and Collection folders. The size labels reproduce the original 03.50 folder readings. Both folders start with Nokia.com. Select **Applications > Android Apps** or press **Menu, 8, 3** to find installed apps. Up on standby still opens the same list. Find Calculator in Organiser.
+The Applications screen has Games and Collection folders. The size labels reproduce the original 03.50 folder readings. Both folders start with Nokia.com. Select **Applications > Android Apps** or press **Menu, 8, 3** to find installed apps. To put this list on a direction key, go to **Settings > My shortcuts > Navigation key**, choose a direction and select **Application list**. Find Calculator in Organiser.
 
 **Settings → Profiles** supports Activate, Personalise and Timed. Profiles control launcher key sounds and the bundled games' sound setting at launch. In Settings > Tones, move down seven times to Keypad tones. Choose 0 to 3 with Left and Right, then press Save. The synthesized beeps use Android media volume and respect silent and vibrate modes. **Silent leaves Android calls and notifications unchanged.** Use Tones → Options → Android sound settings to change system sounds. Display includes the original 49-colour standby selector. Display → Options contains Active standby, Operator name, Main menu view and Brightness. See the [settings comparisons](docs/settings.md).
 
@@ -52,9 +53,9 @@ The Applications screen has Games and Collection folders. The size labels reprod
 
 Dial from standby. The green key or Options > Call starts a call request. Centre saves a contact. Press Left on standby to write an SMS, type the number or select Add, then press Down for the text. Profiles and roles are independent. Android handles carrier services, notifications, emergency calls and ringing. The launcher can also open the configured phone and SMS apps when it has neither role.
 
-Inbox opens directly into the message reader. Options can save a private copy under Saved items. Messaging also includes drafts and eleven original English templates. See the [contact cards, message screens and call history](docs/communications.md#inside-folders-and-contacts-in-0120). Contacts supports editing names and numbers, groups and speed dial assignments. To use a saved speed dial, type its digit on standby and open Options. History lists use 24-entry pages. The packet data timer is unavailable. Android may restrict permissions for contacts, call logs, SMS and the voice recorder. Android handles FM hardware, web pages, downloads and system settings. A compatible installed app is required. The [Opera Mini start page and Download! catalogue](docs/preloads.md) work locally. Android opens live pages and the system downloads folder. Alarm delivery uses the system Clock. The in-app countdown needs the launcher to stay running.
+Inbox opens directly into the message reader. Options can save a private copy under Saved items. Messaging also includes drafts and eleven original English templates. See the [contact cards, message screens and call history](docs/communications.md#inside-folders-and-contacts-in-0120). Contacts supports editing names and numbers, groups and speed dial assignments. To use a saved speed dial, hold 2 to 9 on standby or type the digit and open Options. History lists use 24-entry pages. The packet data timer is unavailable. Android may restrict permissions for contacts, call logs, SMS and the voice recorder. Android handles FM hardware, web pages, downloads and system settings. A compatible installed app is required. The [Opera Mini start page and Download! catalogue](docs/preloads.md) work locally. Android opens live pages and the system downloads folder. Alarm delivery uses the system Clock. The in-app countdown needs the launcher to stay running.
 
-The [call screens](docs/communications.md#call-screens-in-0140) use the original incoming, outgoing and connected animations. Centre answers or mutes. The right softkey rejects or ends the call. Call layouts are inferred from the firmware resources and tested with simulated calls.
+The [call screens](docs/communications.md#call-screens-in-0150) follow captures from the running 03.50 firmware using simulated calls. Centre answers. The right softkey silences ringing, then changes to Reject. During a call, Centre opens Menu and the right softkey switches audio or unmutes. **End a connected call with the red key or Options > End call.** Settings > Call includes Anykey answer, Speed dialling, Call duration display and Summary after call.
 
 **Media > Music player** opens the original idle display. Choose **Options > All songs** to play. Radio includes a local dial and presets. Reception requires an installed FM app. Voice recorder asks for microphone access when you select Record. See the [media controls and comparisons](docs/media.md).
 

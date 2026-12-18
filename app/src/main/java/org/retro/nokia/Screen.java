@@ -302,7 +302,7 @@ final class Screen extends View {
                 }
                 page=overlay;
             }
-            String[] keys=page==null?(a.shortcut<0?new String[]{"Go to","Menu","Names"}:
+            String[] keys=page==null?(a.shortcut<0?new String[]{a.menus.standby.label(0),"Menu",a.menus.standby.label(1)}:
                 new String[]{"","Open","Back"}):
                 page.panel!=null?page.panel.keys():new String[]{page.left,page.center,
                         page.title.equals("Menu")?"Exit":page.right};
@@ -310,6 +310,7 @@ final class Screen extends View {
                 keys[1]="View";
             if (page!=null && page.markable)
                 keys[1]=page.rows.get(page.selected).icon.equals("art/227.png")?"Unmark":"Mark";
+            if (page==null && a.guard.visible()) keys=a.guard.draw(c,h);
             if (page==null) image(c,"art/808.png",0,h-KEYS,240,KEYS);
             for (int i=0;i<3 && (!full || overlay!=null);i++) {
                 int x=i*80,y=h-KEYS;
@@ -364,9 +365,14 @@ final class Screen extends View {
             image(c,"art/bar"+(j+1)+".png",14+j*5,0,5,22);
         int charge=bat<=0?1:Math.min(4,(bat+24)/25);
         image(c,"art/battery"+charge+".png",38,0,24,22);
-        if (idle && headset) image(c,"art/headset.png",64,0,27,22);
+        int accessory=64;
+        if (idle && a.guard.locked()) {
+            image(c,"art/keyguard.png",accessory,0,33,22);
+            accessory+=33;
+        }
+        if (idle && headset) image(c,"art/headset.png",accessory,0,27,22);
         if (bluetooth) image(c,"art/518.png",!idle && a.page()!=null && a.page().panel!=null
-                && !a.page().panel.inputMode().isEmpty()?126:idle && headset?92:64,0,22,22);
+                && !a.page().panel.inputMode().isEmpty()?126:idle && headset?accessory+28:accessory,0,22,22);
         if (idle) {
             if (a.get("display.clock","Shown").equals("Hidden")) return;
             String t=DisplaySettings.time(a);
@@ -410,10 +416,10 @@ final class Screen extends View {
         String profile=a.menus.profiles.standby();
         if (!profile.isEmpty()) type.draw(c,profile,MenuType.DETAIL,2,dated?85:65,180,ink,Paint.Align.LEFT);
         if (a.get("display.nav","Off").equals("On")) {
-            image(c,"art/414.png",107,87,26,26);
-            image(c,"art/295.png",78,114,26,26);
-            image(c,"art/292.png",136,114,26,26);
-            image(c,"art/317.png",107,141,26,26);
+            image(c,a.menus.standby.icon(2),107,87,26,26);
+            image(c,a.menus.standby.icon(4),78,114,26,26);
+            image(c,a.menus.standby.icon(5),136,114,26,26);
+            image(c,a.menus.standby.icon(3),107,141,26,26);
         }
         if (a.get("active","Off").equals("On")) {
             int y=h-107;
@@ -495,7 +501,7 @@ final class Screen extends View {
                 continue;
             }
             if (profiles) { // 0x130f
-                boolean icon=(page.layout==Ui.Layout.SONGS && row.icon!=null) || page.markable || ((page.title.equals("New note") || page.title.equals("Create message") || page.title.equals("Bookmarks") ||
+                boolean icon=(page.layout==Ui.Layout.SONGS && row.icon!=null) || page.markable || ((page.title.equals("Navigation key") || page.title.equals("New note") || page.title.equals("Create message") || page.title.equals("Bookmarks") ||
                         page.title.startsWith("Folder: ")) && row.icon!=null);
                 if (icon) image(c,row.icon,2,top+5,24,24);
                 type.draw(c,row.label,MenuType.ROW,icon?29:2,top+23,icon?193:220,color,Paint.Align.LEFT);

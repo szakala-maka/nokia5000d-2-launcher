@@ -12,6 +12,8 @@ final class Menus {
     final Media media;
     final Organiser org;
     final Profiles profiles;
+    final StandbyKeys standby;
+    final PhoneSettings phone;
     private final Home a;
     private final LinkedHashMap<String,Runnable> shortcuts=new LinkedHashMap<>();
     private final LinkedHashMap<String,Runnable> actions=new LinkedHashMap<>();
@@ -59,6 +61,45 @@ final class Menus {
         shortcuts.put("Settings",this::settings);
         shortcuts.put("Themes",this::themes);
         shortcuts.put("Web",this::web);
+        phone=new PhoneSettings(a);
+        standby=new StandbyKeys(a,functions());
+    }
+
+    private Map<String,Runnable> functions() {
+        Map<String,Runnable> map=new LinkedHashMap<>(shortcuts);
+        WebMenu web=new WebMenu(a,this::browse);
+        map.put("Auto-keyguard",phone::automatic);
+        map.put("Backup",()->system("android.settings.BACKUP_SETTINGS"));
+        map.put("Bookmarks",web::bookmarks);
+        map.put("BT temp. visible",()->a.launch(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)));
+        map.put("Call divert",()->new CallSettings(a).network());
+        map.put("Call log",comms::log);
+        map.put("Change outgoing",()->system(android.telecom.TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS));
+        map.put("Countd. timer",org::countdown);
+        map.put("Data transfer",()->system(Settings.ACTION_SYNC_SETTINGS));
+        map.put("Go to",this::goTo);
+        map.put("Home",web::homepage);
+        map.put("IM",comms::instantMessages);
+        map.put("Last web addr.",web::last);
+        map.put("Lock keypad",()->a.guard.lock());
+        map.put("Make a to-do",org::newTask);
+        map.put("Msg. recipients",comms::recipients);
+        map.put("Names",comms::names);
+        map.put("New audio msg.",media::recorder);
+        map.put("Phone switch",()->system(Settings.ACTION_SYNC_SETTINGS));
+        map.put("Screen saver",new DisplaySettings(a)::saver);
+        map.put("Security level",()->system(Settings.ACTION_SECURITY_SETTINGS));
+        map.put("Set the time",()->system(Settings.ACTION_DATE_SETTINGS));
+        map.put("Station list",media::stations);
+        map.put("Stopwatch",org::stopwatch);
+        map.put("To-do list",org::tasks);
+        map.put("Video recorder",()->media.capture(true));
+        map.put("View notes",org::notes);
+        map.put("Voice mailbox",comms::voiceMessages);
+        map.put("Volume",()->system(Settings.ACTION_SOUND_SETTINGS));
+        map.put("Wallpaper",this::wallpapers);
+        profiles.shortcuts(map);
+        return map;
     }
 
     void close() { org.close(); media.close(); comms.close(); profiles.close(); }
@@ -220,13 +261,13 @@ final class Menus {
             a.item("Tones",profiles::tones);
             a.item("Display",this::display);
             a.item("Date and time",()->new DisplaySettings(a).dateTime());
-            a.item("My shortcuts",()->editor.mark(shortcuts.keySet()));
+            a.item("My shortcuts",standby::open);
             a.icon(path(616),"Sync and backup","",()->a.menu("Sync and backup",()->{
                 a.item("Synchronise all",()->system(Settings.ACTION_SYNC_SETTINGS));
                 a.item("Backup",()->system("android.settings.BACKUP_SETTINGS"));
             }));
             a.item("Connectivity",this::connectivity);
-            a.item("Call",()->system("android.telecom.action.SHOW_CALL_SETTINGS"));
+            a.item("Call",()->new CallSettings(a).open());
             a.item("Phone",this::phone);
             a.icon(path(301),"Enhancements","",()->system(Settings.ACTION_SOUND_SETTINGS));
             a.icon(path(323),"Configuration","",()->system(Settings.ACTION_WIRELESS_SETTINGS));
@@ -238,7 +279,8 @@ final class Menus {
         SharedPreferences.Editor change=a.prefs().edit();
         for (String key:new String[]{"mainOrder","goOrder","goSelected","theme","profile","view","netMonitor",
                 "active","date","clock","operator","wall","url"}) change.remove(key);
-        for (String key:a.prefs().getAll().keySet()) if (key.startsWith("profiles.") || key.startsWith("display.")) change.remove(key);
+        for (String key:a.prefs().getAll().keySet()) if (key.startsWith("profiles.") || key.startsWith("display.") ||
+                key.startsWith("phone.") || key.startsWith("standby.") || key.startsWith("call.")) change.remove(key);
         change.apply();
         a.home(); a.note("Settings restored");
     }
@@ -252,7 +294,8 @@ final class Menus {
                 " sent since boot");
     }
     private void phone() {
-        a.menu("Phone",()->{
+        a.menu("Phone settings",()->{
+            phone.rows();
             a.item("Net monitor",a.get("netMonitor","Off"),()->choose("Net monitor","netMonitor","Off","On"));
             a.item("Android settings",()->system(Settings.ACTION_SETTINGS));
             a.item("Default home app",()->system(Settings.ACTION_HOME_SETTINGS));
